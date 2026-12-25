@@ -1351,18 +1351,30 @@
             });
 
             document.querySelectorAll('[data-go-round3]').forEach(btn => {
-                btn.addEventListener('click', (e) => {
+                btn.addEventListener('click', async (e) => {
                     e.preventDefault();
                     const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}` : '';
                     const target = `kolo3.html${codeParam}`;
-                    if (window.location.protocol !== 'blob:') {
-                        window.location.href = target;
-                        return;
+
+                    // Pokud běžíme na reálném hostingu nebo lokálně ze složky, ověříme dostupnost souboru kolo3.html
+                    if (window.location.protocol !== 'blob:' && window.location.protocol !== 'about:') {
+                        try {
+                            const res = await fetch('kolo3.html', { method: 'HEAD' });
+                            if (res.ok) {
+                                window.location.href = target;
+                                return;
+                            }
+                        } catch (_) {
+                            // U lokálního file:// protokolu může fetch vyhodit CORS, ale přímé přesměrování funguje
+                            if (window.location.protocol === 'file:') {
+                                window.location.href = target;
+                                return;
+                            }
+                        }
                     }
-                    const opened = window.open(target, '_blank');
-                    if (!opened) {
-                        showToast('V náhledu editoru přepněte záložku souboru na 3. kolo (kolo3.html).');
-                    }
+
+                    // V náhledovém prostředí editoru neotevíráme prázdné bílé okno, ale zobrazíme instrukci
+                    showToast('V náhledu editoru klikněte nahoře na záložku „kolo3.html“ (na webu se přepne automaticky).');
                 });
             });
 
