@@ -498,333 +498,336 @@
 
         let currentRole = null; // 'tv' | 'host'
         let roomCode = '';
+        const pageOpenedAt = Date.now();
         let tvTimerInterval = null;
         let hostTimerInterval = null;
-        let lastDisplayedSeconds = null;
-        let lastUrgentHalfTick = null;
 
-        function createDefaultRoomState() {
-            return {
-                team1Name: 'Tým 1',
-                team2Name: 'Tým 2',
-                tokenValue: 5000,
-                roundDuration: 60,
-                activeTeam: 1,
-                activePlayerIndex: 0,
-                team1Players: [
-                    { name: 'Hráč 1', tokens: 0 },
-                    { name: 'Hráč 2', tokens: 0 },
-                    { name: 'Hráč 3', tokens: 0 },
-                    { name: 'Hráč 4', tokens: 0 },
-                    { name: 'Hráč 5', tokens: 0 },
-                    { name: 'Hráč 6', tokens: 0 }
-                ],
-                team2Players: [
-                    { name: 'Hráč 1', tokens: 0 },
-                    { name: 'Hráč 2', tokens: 0 },
-                    { name: 'Hráč 3', tokens: 0 },
-                    { name: 'Hráč 4', tokens: 0 },
-                    { name: 'Hráč 5', tokens: 0 }
-                ],
-                timerRunning: false,
-                timerEndTimestamp: null,
-                timerRemainingSeconds: 60,
-                lastSoundEvent: null,
-                updatedAt: Date.now()
-            };
-        }
-
-        let gameState = createDefaultRoomState();
-
-        function makeEventId() {
-            if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-                return crypto.randomUUID();
-            }
-            return `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-        }
-
-        // ==================== WEB AUDIO API SYNTEZÁTOR ====================
+        // ==================== ZVUKOVÝ ENGINE PRO TV ====================
         class TvSoundEngine {
             constructor() {
                 this.ctx = null;
                 this.masterGain = null;
                 this.compressor = null;
-                this.enabled = false;
+                this.unlocked = false;
+                this.lastTickSecond = null;
             }
 
-            init() {
-                if (!this.ctx) {
-                    const AudioContext = window.AudioContext || window.webkitAudioContext;
-                    this.ctx = new AudioContext();
+            unlock() {
+                try {
+                    if (!this.ctx) {
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        this.ctx = new AudioCtx();
+                        this.compressor = this.ctx.createDynamicsCompressor();
+                        this.compressor.threshold.setValueAtTime(-16, this.ctx.currentTime);
+                        this.compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+                        this.compressor.ratio.setValueAtTime(8, this.ctx.currentTime);
+                        this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+                        this.compressor.release.setValueAtTime(0.2, this.ctx.currentTime);
 
-                    this.compressor = this.ctx.createDynamicsCompressor();
-                    this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
-                    this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
-                    this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
-                    this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
-                    this.compressor.release.setValueAtTime(0.18, this.ctx.currentTime);
-
-                    this.masterGain = this.ctx.createGain();
-                    this.masterGain.gain.setValueAtTime(1.65, this.ctx.currentTime);
-
-                    this.compressor.connect(this.masterGain);
-                    this.masterGain.connect(this.ctx.destination);
-                }
-                if (this.ctx.state === 'suspended') {
-                    this.ctx.resume();
-                }
-                this.enabled = true;
-                this.updateUiBadge();
-            }
-
-            toggle() {
-                if (!this.enabled) {
-                    this.init();
-                    this.playTone(587.33, 0.14, 'triangle', 0.75, 0);
-                    this.playTone(880.00, 0.22, 'sine', 0.85, 0.08);
-                } else {
-                    this.enabled = false;
-                    this.updateUiBadge();
+                        this.masterGain = this.ctx.createGain();
+                        this.masterGain.gain.setValueAtTime(1.65, this.ctx.currentTime);
+                        this.compressor.connect(this.masterGain);
+                        this.masterGain.connect(this.ctx.destination);
+                    }
+                    if (this.ctx.state === 'suspended') {
+                        this.ctx.resume();
+                    }
+                    this.unlocked = true;
+                    return true;
+                } catch (e) {
+                    console.warn('Web Audio API nedostupné:', e);
+                    return false;
                 }
             }
 
-            updateUiBadge() {
-                const icon = document.getElementById('tvAudioIcon');
-                const label = document.getElementById('tvAudioLabel');
-                const btn = document.getElementById('tvAudioToggleBtn');
-                if (!icon || !label || !btn) return;
-
-                if (this.enabled) {
-                    icon.textContent = '🔊';
-                    label.textContent = 'Zvuk zapnut';
-                    btn.className = 'px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer';
-                } else {
-                    icon.textContent = '🔇';
-                    label.textContent = 'Zapnout zvuk';
-                    btn.className = 'px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/40 text-cyan-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer';
+            playTone(freq, duration, type = 'sine', volume = 0.25, delay = 0) {
+                if (!this.unlocked || !this.ctx) return;
+                try {
+                    const now = this.ctx.currentTime + delay;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(0.001, now);
+                    gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+                    osc.connect(gain);
+                    gain.connect(this.compressor || this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + duration + 0.02);
+                } catch (e) {
+                    console.warn('Chyba při přehrávání tónu:', e);
                 }
             }
 
-            playTone(freq, duration, type = 'sine', volume = 0.8, delay = 0) {
-                if (!this.enabled || !this.ctx || !this.compressor) return;
-                const startTime = this.ctx.currentTime + delay;
-                const osc = this.ctx.createOscillator();
-                const gain = this.ctx.createGain();
-
-                osc.type = type;
-                osc.frequency.setValueAtTime(freq, startTime);
-
-                gain.gain.setValueAtTime(0.001, startTime);
-                gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.012);
-                gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-
-                osc.connect(gain);
-                gain.connect(this.compressor);
-
-                osc.start(startTime);
-                osc.stop(startTime + duration + 0.03);
-            }
-
-            playStartRound() {
-                this.playTone(130.81, 0.65, 'sawtooth', 0.72, 0);
-                this.playTone(196.00, 0.65, 'triangle', 0.82, 0.04);
-                this.playTone(261.63, 0.75, 'triangle', 0.90, 0.08);
-                this.playTone(523.25, 0.55, 'sine', 0.75, 0.12);
-            }
-
-            playCorrect() {
-                this.playTone(659.25, 0.18, 'triangle', 0.88, 0);
-                this.playTone(987.77, 0.36, 'sine', 0.95, 0.07);
-                this.playTone(1318.51, 0.30, 'sine', 0.65, 0.11);
+            playCoin() {
+                this.playTone(987.77, 0.1, 'sine', 0.34, 0);
+                this.playTone(1318.51, 0.26, 'triangle', 0.4, 0.06);
             }
 
             playWrong() {
-                this.playTone(155.56, 0.22, 'sawtooth', 0.78, 0);
-                this.playTone(130.81, 0.32, 'sawtooth', 0.82, 0.08);
+                this.playTone(155, 0.24, 'sawtooth', 0.34, 0);
             }
 
-            playTick(urgent = false, isHalfBeat = false) {
+            playTick(urgent = false) {
                 if (urgent) {
-                    const pitch = isHalfBeat ? 880.00 : 1174.66;
-                    this.playTone(pitch, 0.08, 'triangle', isHalfBeat ? 0.68 : 0.88, 0);
-                    this.playTone(pitch * 0.5, 0.06, 'sine', 0.55, 0);
+                    this.playTone(1046.5, 0.07, 'triangle', 0.26, 0);
                 } else {
-                    this.playTone(783.99, 0.055, 'triangle', 0.55, 0);
-                    this.playTone(392.00, 0.045, 'sine', 0.45, 0);
+                    this.playTone(660, 0.035, 'sine', 0.12, 0);
                 }
             }
 
             playTimeUp() {
-                this.playTone(110.00, 1.15, 'sawtooth', 0.92, 0);
-                this.playTone(116.54, 1.15, 'sawtooth', 0.92, 0);
-                this.playTone(55.00, 1.35, 'triangle', 1.0, 0);
+                this.playTone(110, 0.85, 'sawtooth', 0.48, 0);
+                this.playTone(55, 0.95, 'triangle', 0.55, 0);
             }
         }
 
         const soundEngine = new TvSoundEngine();
 
-        // ==================== POMOCNÉ FUNKCE ====================
-        function showToast(msg) {
-            const toast = document.getElementById('toastBanner');
-            if (!toast) return;
-            toast.textContent = msg;
-            toast.classList.remove('hidden');
-            clearTimeout(toast._timeout);
-            toast._timeout = setTimeout(() => {
-                toast.classList.add('hidden');
-            }, 2500);
+        // ==================== VÝCHOZÍ STAV 1. KOLA ====================
+        function createDefaultState() {
+            return {
+                activeStage: 'round1',
+                stageNavToken: null,
+                stageNavTimestamp: 0,
+                tokenValue: 5000,
+                roundDuration: 60,
+                activeTeamId: 1,
+                activePlayerIndex: 0,
+                timerRunning: false,
+                timerRemaining: 60,
+                timerEndTimestamp: null,
+                teams: {
+                    1: {
+                        name: 'Tým 1',
+                        tokens: 0,
+                        players: [
+                            { name: 'Hráč 1', tokens: 0 },
+                            { name: 'Hráč 2', tokens: 0 },
+                            { name: 'Hráč 3', tokens: 0 },
+                            { name: 'Hráč 4', tokens: 0 },
+                            { name: 'Hráč 5', tokens: 0 },
+                            { name: 'Hráč 6', tokens: 0 }
+                        ]
+                    },
+                    2: {
+                        name: 'Tým 2',
+                        tokens: 0,
+                        players: [
+                            { name: 'Hráč 1', tokens: 0 },
+                            { name: 'Hráč 2', tokens: 0 },
+                            { name: 'Hráč 3', tokens: 0 },
+                            { name: 'Hráč 4', tokens: 0 },
+                            { name: 'Hráč 5', tokens: 0 }
+                        ]
+                    }
+                },
+                lastSoundEvent: null
+            };
+        }
+
+        let gameState = createDefaultState();
+
+        function normalizePlayersArray(rawPlayers, fallbackCount) {
+            if (Array.isArray(rawPlayers) && rawPlayers.length > 0) {
+                return rawPlayers.map((p, idx) => ({
+                    name: (p && p.name ? String(p.name) : `Hráč ${idx + 1}`),
+                    tokens: Math.max(0, Number(p && p.tokens) || 0)
+                }));
+            }
+            if (rawPlayers && typeof rawPlayers === 'object') {
+                const keys = Object.keys(rawPlayers).sort((a, b) => Number(a) - Number(b));
+                if (keys.length > 0) {
+                    return keys.map((k, idx) => ({
+                        name: (rawPlayers[k] && rawPlayers[k].name ? String(rawPlayers[k].name) : `Hráč ${idx + 1}`),
+                        tokens: Math.max(0, Number(rawPlayers[k] && rawPlayers[k].tokens) || 0)
+                    }));
+                }
+            }
+            return Array.from({ length: fallbackCount }, (_, idx) => ({
+                name: `Hráč ${idx + 1}`,
+                tokens: 0
+            }));
+        }
+
+        function recalcTeamTotals(state) {
+            [1, 2].forEach((tid) => {
+                const team = state.teams[tid];
+                team.tokens = team.players.reduce((sum, p) => sum + (Number(p.tokens) || 0), 0);
+            });
+            return state;
+        }
+
+        function mergeGameState(raw) {
+            const def = createDefaultState();
+            const r1 = (raw && raw.teams && raw.teams[1]) || {};
+            const r2 = (raw && raw.teams && raw.teams[2]) || {};
+
+            const merged = {
+                ...def,
+                ...(raw || {}),
+                tokenValue: Number(raw && raw.tokenValue) || def.tokenValue,
+                roundDuration: Number(raw && raw.roundDuration) || def.roundDuration,
+                activeTeamId: (raw && Number(raw.activeTeamId) === 2) ? 2 : 1,
+                activePlayerIndex: Math.max(0, Number(raw && raw.activePlayerIndex) || 0),
+                teams: {
+                    1: {
+                        name: r1.name || (raw && raw.team1Name) || def.teams[1].name,
+                        tokens: 0,
+                        players: normalizePlayersArray(r1.players, 6)
+                    },
+                    2: {
+                        name: r2.name || (raw && raw.team2Name) || def.teams[2].name,
+                        tokens: 0,
+                        players: normalizePlayersArray(r2.players, 5)
+                    }
+                }
+            };
+
+            const activePlayers = merged.teams[merged.activeTeamId].players;
+            if (merged.activePlayerIndex >= activePlayers.length) {
+                merged.activePlayerIndex = 0;
+            }
+            merged.timerRemaining = typeof merged.timerRemaining === 'number' ? merged.timerRemaining : merged.roundDuration;
+            return recalcTeamTotals(merged);
         }
 
         function formatMoney(amount) {
-            return amount.toLocaleString('cs-CZ') + ' Kč';
+            return (Number(amount) || 0).toLocaleString('cs-CZ') + ' Kč';
         }
 
-        function formatTokensCzech(count) {
-            if (count === 1) return '1 žeton';
-            if (count >= 2 && count <= 4) return `${count} žetony`;
-            return `${count} žetonů`;
+        function formatTokensCz(count) {
+            const n = Number(count) || 0;
+            if (n === 1) return '1 žeton';
+            if (n >= 2 && n <= 4) return `${n} žetony`;
+            return `${n} žetonů`;
         }
 
-        function formatSeconds(sec) {
-            const s = Math.max(0, Math.ceil(sec));
+        function formatTime(sec) {
+            const s = Math.max(0, Math.ceil(Number(sec) || 0));
             const mins = Math.floor(s / 60);
             const rem = s % 60;
             return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
         }
 
-        function generateRandomRoomCode() {
-            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-            let code = '';
-            for (let i = 0; i < 4; i++) {
-                code += chars.charAt(Math.floor(Math.random() * chars.length));
-            }
-            return code;
+        function makeEventId() {
+            return `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         }
 
-        function getCurrentRemainingSeconds(state) {
-            if (!state.timerRunning || !state.timerEndTimestamp) {
-                return state.timerRemainingSeconds ?? state.roundDuration;
-            }
-            const diffMs = state.timerEndTimestamp - Date.now();
-            return Math.max(0, diffMs / 1000);
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
         }
 
-        function normalizePlayersList(rawList, fallbackDefault) {
-            if (!rawList) return fallbackDefault;
-            const arr = Array.isArray(rawList) ? rawList : Object.values(rawList);
-            if (arr.length === 0) return fallbackDefault;
-            return arr.map((p, idx) => ({
-                name: (p && p.name) ? String(p.name) : `Hráč ${idx + 1}`,
-                tokens: Number(p?.tokens) || 0
-            }));
-        }
-
-        function getTeamPlayers(state, teamNum) {
-            return teamNum === 1 ? state.team1Players : state.team2Players;
-        }
-
-        function getTeamTotalTokens(state, teamNum) {
-            return getTeamPlayers(state, teamNum).reduce((sum, p) => sum + (Number(p.tokens) || 0), 0);
-        }
-
-        function getActivePlayer(state) {
-            const teamNum = state.activeTeam === 2 ? 2 : 1;
-            const list = getTeamPlayers(state, teamNum);
-            const safeIdx = Math.min(Math.max(0, Number(state.activePlayerIndex) || 0), Math.max(0, list.length - 1));
-            return {
-                teamNum,
-                playerIndex: safeIdx,
-                player: list[safeIdx] || { name: 'Hráč 1', tokens: 0 }
-            };
-        }
-
-        // ==================== FIREBASE REALTIME DATABASE INIT ====================
-        function initFirebase() {
-            const setAuthStatusHtml = (html) => {
-                const statusEl = document.getElementById('authStatusText');
-                if (statusEl) {
-                    statusEl.innerHTML = html;
-                }
-            };
-
-            try {
-                app = initializeApp(firebaseConfig);
-                db = getDatabase(app);
-
-                const connectedRef = ref(db, '.info/connected');
-                onValue(connectedRef, (snap) => {
-                    firebaseOnline = Boolean(snap.val());
-                    updateConnectionIndicators();
-                    if (firebaseOnline) {
-                        setAuthStatusHtml('<span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span> Online • Připojeno k Firebase Realtime Database');
-                    } else {
-                        setAuthStatusHtml('<span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Připojování k Firebase (záložní lokální režim připraven)...');
-                    }
-                });
-            } catch (err) {
-                console.error('Firebase init error:', err);
-                setAuthStatusHtml('<span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span> Offline režim (lokální úložiště prohlížeče)');
-            }
-        }
-
-        function updateConnectionIndicators() {
-            const hostBadge = document.getElementById('hostSyncBadge');
-            const tvDot = document.getElementById('tvConnectionDot');
-            if (hostBadge) {
-                if (firebaseOnline) {
-                    hostBadge.className = 'inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400';
-                    hostBadge.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span> Online';
-                } else {
-                    hostBadge.className = 'inline-flex items-center gap-1 text-[11px] font-bold text-amber-400';
-                    hostBadge.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span> Lokální';
-                }
-            }
-            if (tvDot) {
-                tvDot.className = firebaseOnline
-                    ? 'inline-block w-2 h-2 rounded-full bg-emerald-400'
-                    : 'inline-block w-2 h-2 rounded-full bg-amber-400';
-            }
-        }
-
-        function getRoomRef(code) {
-            return ref(db, `games/${code}/round1`);
+        function showToast(msg) {
+            const el = document.getElementById('toastBanner');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(el._hideTimeout);
+            el._hideTimeout = setTimeout(() => {
+                el.classList.add('hidden');
+            }, 3000);
         }
 
         function saveLocalFallback(code, state) {
             try {
-                localStorage.setItem(`nalovu_round1_v2_${code}`, JSON.stringify(state));
-            } catch (_) {}
+                if (code) {
+                    localStorage.setItem(`nalovu_r1_${code}`, JSON.stringify(state));
+                }
+            } catch (e) {
+                console.warn('Nelze uložit do localStorage:', e);
+            }
         }
 
         function loadLocalFallback(code) {
             try {
-                const raw = localStorage.getItem(`nalovu_round1_v2_${code}`);
+                const raw = localStorage.getItem(`nalovu_r1_${code}`);
                 return raw ? JSON.parse(raw) : null;
-            } catch (_) {
+            } catch (e) {
                 return null;
             }
         }
 
-        function mergeWithDefaults(rawData) {
-            const defaults = createDefaultRoomState();
-            if (!rawData) return defaults;
-            return {
-                ...defaults,
-                ...rawData,
-                team1Players: normalizePlayersList(rawData.team1Players, defaults.team1Players),
-                team2Players: normalizePlayersList(rawData.team2Players, defaults.team2Players)
+        function getCurrentRemainingSeconds() {
+            if (gameState.timerRunning && gameState.timerEndTimestamp) {
+                const diff = (Number(gameState.timerEndTimestamp) - Date.now()) / 1000;
+                return Math.max(0, diff);
+            }
+            return Math.max(0, Number(gameState.timerRemaining) || 0);
+        }
+
+        async function updateRoomState(partial) {
+            const nextRaw = {
+                ...gameState,
+                ...partial
             };
+            gameState = mergeGameState(nextRaw);
+            saveLocalFallback(roomCode, gameState);
+            renderAll();
+
+            if (firebaseOnline && db && roomCode) {
+                try {
+                    const roomRef = ref(db, `games/${roomCode}/round1`);
+                    await set(roomRef, {
+                        ...gameState,
+                        team1Name: gameState.teams[1].name,
+                        team2Name: gameState.teams[2].name
+                    });
+                } catch (err) {
+                    console.error('Chyba zápisu do Firebase (round1):', err);
+                }
+            }
+        }
+
+        function initFirebase() {
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getDatabase(app);
+                const connRef = ref(db, '.info/connected');
+                onValue(connRef, (snap) => {
+                    firebaseOnline = snap.val() === true;
+                    const authEl = document.getElementById('authStatusText');
+                    const hostBadge = document.getElementById('hostSyncBadge');
+                    const tvDot = document.getElementById('tvConnectionDot');
+
+                    if (firebaseOnline) {
+                        if (authEl) {
+                            authEl.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span> Připojeno k Firebase databázi';
+                        }
+                        if (hostBadge) {
+                            hostBadge.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span> Online • Firebase';
+                            hostBadge.className = 'inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400';
+                        }
+                        if (tvDot) {
+                            tvDot.className = 'inline-block w-2 h-2 rounded-full bg-emerald-400';
+                        }
+                    } else {
+                        if (authEl) {
+                            authEl.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Lokální režim (offline)';
+                        }
+                        if (hostBadge) {
+                            hostBadge.innerHTML = '<span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span> Offline';
+                            hostBadge.className = 'inline-flex items-center gap-1 text-[11px] font-bold text-amber-400';
+                        }
+                    }
+                });
+            } catch (err) {
+                console.error('Chyba inicializace Firebase:', err);
+            }
         }
 
         function applyIncomingState(rawData, lastHandledSoundRef) {
             if (!rawData) return;
-            const prevPlayerTokens = getActivePlayer(gameState).player.tokens || 0;
-            gameState = mergeWithDefaults(rawData);
-            const newPlayerTokens = getActivePlayer(gameState).player.tokens || 0;
-
+            gameState = mergeGameState(rawData);
             saveLocalFallback(roomCode, gameState);
 
-            if (currentRole === 'tv' && gameState.stageNavToken && gameState.stageNavToken !== lastHandledSoundRef.navToken) {
+            const navTs = Number(gameState.stageNavTimestamp) || 0;
+            if (currentRole === 'tv' && navTs > pageOpenedAt && gameState.stageNavToken && gameState.stageNavToken !== lastHandledSoundRef.navToken) {
                 lastHandledSoundRef.navToken = gameState.stageNavToken;
                 if (gameState.activeStage === 'round2') {
                     const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}&role=tv` : '?role=tv';
@@ -835,94 +838,83 @@
 
             if (currentRole === 'tv' && gameState.lastSoundEvent && gameState.lastSoundEvent.id !== lastHandledSoundRef.value) {
                 lastHandledSoundRef.value = gameState.lastSoundEvent.id;
-                const type = gameState.lastSoundEvent.type;
-                if (type === 'start') soundEngine.playStartRound();
-                else if (type === 'correct') soundEngine.playCorrect();
-                else if (type === 'wrong') {
-                    soundEngine.playWrong();
-                    const timerBox = document.getElementById('tvTimerBox');
-                    if (timerBox) {
-                        timerBox.classList.add('border-rose-500');
-                        setTimeout(() => updateTimerVisuals(getCurrentRemainingSeconds(gameState)), 280);
+                const evtTs = Number(gameState.lastSoundEvent.timestamp) || 0;
+                if (evtTs > pageOpenedAt - 2000) {
+                    const type = gameState.lastSoundEvent.type;
+                    if (type === 'coin') {
+                        soundEngine.playCoin();
+                        const moneyEl = document.getElementById('tvMoneyDisplay');
+                        if (moneyEl) {
+                            moneyEl.classList.remove('animate-money-bump');
+                            void moneyEl.offsetWidth;
+                            moneyEl.classList.add('animate-money-bump');
+                        }
+                    } else if (type === 'wrong') {
+                        soundEngine.playWrong();
+                    } else if (type === 'timeUp') {
+                        soundEngine.playTimeUp();
                     }
                 }
-                else if (type === 'timeup') soundEngine.playTimeUp();
             }
 
-            if (currentRole === 'tv' && newPlayerTokens > prevPlayerTokens) {
-                const moneyEl = document.getElementById('tvMoneyDisplay');
-                if (moneyEl) {
-                    moneyEl.classList.remove('animate-money-bump');
-                    void moneyEl.offsetWidth;
-                    moneyEl.classList.add('animate-money-bump');
-                }
-            }
-
-            renderUI();
+            renderAll();
         }
 
         async function joinRoom(role) {
             const input = document.getElementById('roomCodeInput');
-            const rawCode = (input?.value || '').trim().toUpperCase();
-
-            if (rawCode.length < 2) {
-                showToast('Zadejte prosím kód místnosti (např. LOV1).');
-                input?.focus();
+            const code = (input?.value || 'LOV1').trim().toUpperCase();
+            if (!code) {
+                showToast('Zadejte kód místnosti.');
                 return;
             }
-
-            roomCode = rawCode;
+            roomCode = code;
             currentRole = role;
 
             if (role === 'tv') {
-                soundEngine.init();
+                soundEngine.unlock();
+                updateTvAudioButton();
             }
 
-            const localCached = loadLocalFallback(roomCode);
-            gameState = mergeWithDefaults(localCached);
-            gameState.activeStage = 'round1';
-            saveLocalFallback(roomCode, gameState);
-
-            // Okamžitě přepneme obrazovku, aby na pomalejším mobilním internetu nečekala na Firebase
             document.getElementById('setupScreen')?.classList.add('hidden');
             if (role === 'tv') {
                 document.getElementById('tvScreen')?.classList.remove('hidden');
-                const badge = document.getElementById('tvRoomBadge');
-                if (badge) badge.textContent = roomCode;
-                startTvLoop();
+                const tvRoomBadge = document.getElementById('tvRoomBadge');
+                if (tvRoomBadge) tvRoomBadge.textContent = roomCode;
             } else {
                 document.getElementById('hostScreen')?.classList.remove('hidden');
-                const badge = document.getElementById('hostRoomBadge');
-                if (badge) badge.textContent = roomCode;
-                populateSettingsInputs();
-                startHostLoop();
+                const hostRoomBadge = document.getElementById('hostRoomBadge');
+                if (hostRoomBadge) hostRoomBadge.textContent = roomCode;
             }
 
+            const cached = loadLocalFallback(roomCode);
+            if (cached) {
+                gameState = mergeGameState(cached);
+            }
+            renderAll();
+
             const lastHandledSoundRef = {
-                value: gameState.lastSoundEvent?.id || null,
+                value: gameState.lastSoundEvent ? gameState.lastSoundEvent.id : null,
                 navToken: gameState.stageNavToken || null
             };
 
+            if (unsubscribeRoom) {
+                unsubscribeRoom();
+                unsubscribeRoom = null;
+            }
+
             if (db) {
-                const roomRef = getRoomRef(roomCode);
+                const roomRef = ref(db, `games/${roomCode}/round1`);
                 try {
                     const snap = await get(roomRef);
-                    if (!snap.exists()) {
-                        await set(roomRef, gameState);
-                    } else {
-                        const existing = snap.val();
-                        lastHandledSoundRef.navToken = existing.stageNavToken || null;
-                        gameState = mergeWithDefaults({ ...existing, activeStage: 'round1' });
-                        lastHandledSoundRef.value = gameState.lastSoundEvent?.id || null;
-                        await update(roomRef, { activeStage: 'round1' });
-                        if (role === 'host') populateSettingsInputs();
-                        renderUI();
+                    if (snap.exists()) {
+                        applyIncomingState(snap.val(), lastHandledSoundRef);
+                    } else if (role === 'host') {
+                        await updateRoomState({ activeStage: 'round1' });
                     }
-                } catch (err) {
-                    console.warn('Nelze načíst místnost z Firebase, používám lokální zálohu:', err);
+                } catch (e) {
+                    console.warn('Chyba prvotního načtení místnosti:', e);
                 }
 
-                if (unsubscribeRoom) unsubscribeRoom();
                 unsubscribeRoom = onValue(roomRef, (snapshot) => {
                     if (snapshot.exists()) {
                         applyIncomingState(snapshot.val(), lastHandledSoundRef);
@@ -930,599 +922,553 @@
                 });
             }
 
-            window.addEventListener('storage', (e) => {
-                if (e.key === `nalovu_round1_v2_${roomCode}` && e.newValue) {
-                    applyIncomingState(JSON.parse(e.newValue), lastHandledSoundRef);
-                }
-            });
+            startTimerLoops();
         }
 
-        async function updateRoomState(patch) {
-            if (!roomCode) return;
-            const nextPatch = {
-                ...patch,
-                updatedAt: Date.now()
-            };
-
-            gameState = mergeWithDefaults({
-                ...gameState,
-                ...nextPatch
-            });
-            saveLocalFallback(roomCode, gameState);
-            renderUI();
-
-            if (db) {
-                try {
-                    await update(getRoomRef(roomCode), nextPatch);
-                } catch (err) {
-                    console.error('Chyba zápisu do Firebase:', err);
-                }
-            }
-        }
-
-        // ==================== ČASOMÍRA A ZVUKOVÝ TIKOT ====================
-        function startTvLoop() {
+        function startTimerLoops() {
             clearInterval(tvTimerInterval);
-            lastDisplayedSeconds = Math.ceil(getCurrentRemainingSeconds(gameState));
-            lastUrgentHalfTick = null;
+            clearInterval(hostTimerInterval);
 
-            tvTimerInterval = setInterval(() => {
-                const rem = getCurrentRemainingSeconds(gameState);
-                const wholeSec = Math.ceil(rem);
-                const halfTickStep = Math.ceil(rem * 2);
-
+            const tickFn = () => {
+                const rem = getCurrentRemainingSeconds();
                 updateTimerVisuals(rem);
 
                 if (gameState.timerRunning) {
-                    if (wholeSec <= 10 && wholeSec > 0) {
-                        if (halfTickStep !== lastUrgentHalfTick) {
-                            lastUrgentHalfTick = halfTickStep;
-                            lastDisplayedSeconds = wholeSec;
-                            soundEngine.playTick(true, halfTickStep % 2 === 1);
-                        }
-                    } else if (wholeSec !== lastDisplayedSeconds) {
-                        lastDisplayedSeconds = wholeSec;
-                        if (wholeSec > 0) {
-                            soundEngine.playTick(false, false);
-                        } else if (wholeSec === 0) {
-                            soundEngine.playTimeUp();
-                        }
+                    const wholeSec = Math.ceil(rem);
+                    if (currentRole === 'tv' && wholeSec > 0 && wholeSec <= 10 && soundEngine.lastTickSecond !== wholeSec) {
+                        soundEngine.lastTickSecond = wholeSec;
+                        soundEngine.playTick(true);
+                    }
+
+                    if (rem <= 0 && currentRole === 'host') {
+                        updateRoomState({
+                            timerRunning: false,
+                            timerRemaining: 0,
+                            timerEndTimestamp: null,
+                            lastSoundEvent: { id: makeEventId(), type: 'timeUp', timestamp: Date.now() }
+                        });
                     }
                 } else {
-                    lastDisplayedSeconds = wholeSec;
-                    lastUrgentHalfTick = null;
+                    soundEngine.lastTickSecond = null;
                 }
-            }, 80);
+            };
+
+            tvTimerInterval = setInterval(tickFn, 100);
+            hostTimerInterval = setInterval(tickFn, 150);
         }
 
-        function startHostLoop() {
-            clearInterval(hostTimerInterval);
-            hostTimerInterval = setInterval(async () => {
-                const rem = getCurrentRemainingSeconds(gameState);
-                const hostTimerEl = document.getElementById('hostTimerDisplay');
-                if (hostTimerEl) hostTimerEl.textContent = formatSeconds(rem);
+        function updateTimerVisuals(rem) {
+            const formatted = formatTime(rem);
+            const tvTimer = document.getElementById('tvTimerDisplay');
+            const hostTimer = document.getElementById('hostTimerDisplay');
+            const tvProgress = document.getElementById('tvTimerProgressBar');
+            const tvStatus = document.getElementById('tvTimerStatus');
+            const tvTimerBox = document.getElementById('tvTimerBox');
 
-                if (gameState.timerRunning && rem <= 0) {
-                    gameState.timerRunning = false;
-                    gameState.timerRemainingSeconds = 0;
-                    await updateRoomState({
-                        timerRunning: false,
-                        timerEndTimestamp: null,
-                        timerRemainingSeconds: 0,
-                        lastSoundEvent: { id: makeEventId(), type: 'timeup' }
-                    });
+            if (tvTimer) {
+                tvTimer.textContent = formatted;
+                if (gameState.timerRunning && rem <= 10) {
+                    tvTimer.classList.add('text-rose-400');
+                    tvTimer.classList.remove('text-white');
+                } else {
+                    tvTimer.classList.remove('text-rose-400');
+                    tvTimer.classList.add('text-white');
                 }
-            }, 150);
+            }
+
+            if (hostTimer) {
+                hostTimer.textContent = formatted;
+            }
+
+            if (tvTimerBox) {
+                tvTimerBox.classList.toggle('chase-panel-danger', gameState.timerRunning && rem <= 10);
+                tvTimerBox.classList.toggle('chase-panel-active', gameState.timerRunning && rem > 10);
+            }
+
+            if (tvProgress) {
+                const total = Math.max(1, Number(gameState.roundDuration) || 60);
+                const pct = Math.max(0, Math.min(100, (rem / total) * 100));
+                tvProgress.style.width = `${pct}%`;
+                tvProgress.className = `h-full transition-all duration-150 ${
+                    rem <= 10 && gameState.timerRunning ? 'bg-rose-500' : 'bg-cyan-400'
+                }`;
+            }
+
+            if (tvStatus) {
+                if (gameState.timerRunning) {
+                    tvStatus.textContent = 'ČAS BĚŽÍ';
+                    tvStatus.className = 'text-emerald-400 font-black';
+                } else if (rem <= 0) {
+                    tvStatus.textContent = 'KONEC ČASU';
+                    tvStatus.className = 'text-rose-400 font-black';
+                } else {
+                    tvStatus.textContent = 'PŘIPRAVENO';
+                    tvStatus.className = 'text-slate-400 font-bold';
+                }
+            }
         }
 
-        function updateTimerVisuals(remSeconds) {
-            const timerDisplay = document.getElementById('tvTimerDisplay');
-            const timerBox = document.getElementById('tvTimerBox');
-            const timerStatus = document.getElementById('tvTimerStatus');
-            const progressBar = document.getElementById('tvTimerProgressBar');
-            if (!timerDisplay || !timerBox || !timerStatus || !progressBar) return;
-
-            const whole = Math.ceil(remSeconds);
-            const totalDuration = Math.max(1, Number(gameState.roundDuration) || 60);
-            const pct = Math.max(0, Math.min(100, (remSeconds / totalDuration) * 100));
-
-            timerDisplay.textContent = formatSeconds(remSeconds);
-            progressBar.style.width = `${pct}%`;
-
-            if (whole === 0) {
-                timerBox.className = 'chase-panel chase-panel-danger rounded-2xl p-6 sm:p-9 flex flex-col items-center justify-between transition-all duration-300';
-                timerDisplay.className = 'font-mono-timer text-7xl sm:text-8xl lg:text-9xl font-black text-rose-400 leading-none my-5 tracking-tight';
-                timerStatus.className = 'text-rose-300 font-black';
-                timerStatus.textContent = 'ČAS VYPRŠEL';
-                progressBar.className = 'h-full bg-rose-500 transition-all duration-150';
-            } else if (gameState.timerRunning && whole <= 10) {
-                timerBox.className = 'chase-panel chase-panel-danger rounded-2xl p-6 sm:p-9 flex flex-col items-center justify-between transition-all duration-300';
-                timerDisplay.className = 'font-mono-timer text-7xl sm:text-8xl lg:text-9xl font-black text-rose-300 leading-none my-5 tracking-tight';
-                timerStatus.className = 'text-rose-300 font-black';
-                timerStatus.textContent = 'POSLEDNÍ SEKUNDY';
-                progressBar.className = 'h-full bg-rose-500 transition-all duration-150';
-            } else if (gameState.timerRunning) {
-                timerBox.className = 'chase-panel chase-panel-active rounded-2xl p-6 sm:p-9 flex flex-col items-center justify-between transition-all duration-300';
-                timerDisplay.className = 'font-mono-timer text-7xl sm:text-8xl lg:text-9xl font-black text-white leading-none my-5 tracking-tight';
-                timerStatus.className = 'text-cyan-300 font-extrabold';
-                timerStatus.textContent = 'ČAS BĚŽÍ';
-                progressBar.className = 'h-full bg-cyan-400 transition-all duration-150';
+        function updateTvAudioButton() {
+            const icon = document.getElementById('tvAudioIcon');
+            const label = document.getElementById('tvAudioLabel');
+            if (!icon || !label) return;
+            if (soundEngine.unlocked) {
+                icon.textContent = '🔊';
+                label.textContent = 'Zvuk zapnut';
             } else {
-                timerBox.className = 'chase-panel rounded-2xl p-6 sm:p-9 flex flex-col items-center justify-between transition-all duration-300';
-                timerDisplay.className = 'font-mono-timer text-7xl sm:text-8xl lg:text-9xl font-black text-white leading-none my-5 tracking-tight';
-                timerStatus.className = 'text-slate-400 font-bold';
-                timerStatus.textContent = remSeconds < gameState.roundDuration ? 'POZASTAVENO' : 'PŘIPRAVENO';
-                progressBar.className = 'h-full bg-cyan-500/70 transition-all duration-150';
+                icon.textContent = '🔇';
+                label.textContent = 'Zapnout zvuk';
             }
         }
 
-        // ==================== VYKRESLENÍ UI (TV I MOBIL) ====================
-        function renderUI() {
-            const { teamNum, playerIndex, player } = getActivePlayer(gameState);
-            const rate = Number(gameState.tokenValue) || 5000;
-            const playerMoney = (player.tokens || 0) * rate;
-            const activeTeamName = teamNum === 1 ? gameState.team1Name : gameState.team2Name;
+        function renderSettingsPlayersEditors() {
+            [1, 2].forEach((tid) => {
+                const listEl = document.getElementById(`team${tid}PlayersEditorList`);
+                if (!listEl) return;
+                const players = gameState.teams[tid].players;
+                listEl.innerHTML = players.map((p, idx) => `
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[11px] font-mono-timer text-slate-500 w-5 text-right">${idx + 1}.</span>
+                        <input
+                            type="text"
+                            data-edit-player="${tid}:${idx}"
+                            value="${escapeHtml(p.name)}"
+                            class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs font-semibold text-white outline-none focus:border-cyan-400"
+                        >
+                        <button
+                            type="button"
+                            data-remove-player="${tid}:${idx}"
+                            class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-rose-950 border border-slate-700 text-rose-300 text-xs font-bold cursor-pointer"
+                            title="Odebrat hráče"
+                        >
+                            ✕
+                        </button>
+                    </div>
+                `).join('');
+            });
+        }
 
-            const t1TotalTokens = getTeamTotalTokens(gameState, 1);
-            const t2TotalTokens = getTeamTotalTokens(gameState, 2);
-            const activeTeamTokens = teamNum === 1 ? t1TotalTokens : t2TotalTokens;
+        function renderAll() {
+            const activeTeamId = gameState.activeTeamId === 2 ? 2 : 1;
+            const activeTeam = gameState.teams[activeTeamId];
+            const activePlayerIdx = Math.min(gameState.activePlayerIndex, Math.max(0, activeTeam.players.length - 1));
+            const activePlayer = activeTeam.players[activePlayerIdx] || { name: 'Hráč 1', tokens: 0 };
+            const tokenVal = Number(gameState.tokenValue) || 5000;
 
-            if (currentRole === 'tv') {
-                document.getElementById('tvActivePlayerName').textContent = player.name;
-                document.getElementById('tvActiveTeamSubtitle').textContent = activeTeamName;
-                document.getElementById('tvMoneyDisplay').textContent = formatMoney(playerMoney);
-                document.getElementById('tvTokensDisplay').textContent = formatTokensCzech(player.tokens || 0);
-                document.getElementById('tvRateDisplay').textContent = `1 žeton = ${formatMoney(rate)}`;
-                document.getElementById('tvActiveTeamBankLabel').textContent = `Celkový bank (${activeTeamName}):`;
-                document.getElementById('tvActiveTeamBankValue').textContent = `${formatMoney(activeTeamTokens * rate)} (${activeTeamTokens} žet.)`;
+            const playerMoney = activePlayer.tokens * tokenVal;
+            const team1Money = gameState.teams[1].tokens * tokenVal;
+            const team2Money = gameState.teams[2].tokens * tokenVal;
+            const activeTeamMoney = activeTeam.tokens * tokenVal;
 
-                updateTimerVisuals(getCurrentRemainingSeconds(gameState));
+            // 1. TV obrazovka
+            const tvActivePlayerName = document.getElementById('tvActivePlayerName');
+            const tvActiveTeamSubtitle = document.getElementById('tvActiveTeamSubtitle');
+            const tvRateDisplay = document.getElementById('tvRateDisplay');
+            const tvMoneyDisplay = document.getElementById('tvMoneyDisplay');
+            const tvTokensDisplay = document.getElementById('tvTokensDisplay');
+            const tvActiveTeamBankLabel = document.getElementById('tvActiveTeamBankLabel');
+            const tvActiveTeamBankValue = document.getElementById('tvActiveTeamBankValue');
 
-                const box1 = document.getElementById('tvTeamBox1');
-                const box2 = document.getElementById('tvTeamBox2');
-                box1.className = teamNum === 1
-                    ? 'rounded-2xl bg-slate-950/95 border-2 border-cyan-400/70 p-4 shadow-lg transition-all'
-                    : 'rounded-2xl bg-slate-950/75 border border-slate-800 p-4 opacity-75 transition-all';
-                box2.className = teamNum === 2
-                    ? 'rounded-2xl bg-slate-950/95 border-2 border-sky-400/70 p-4 shadow-lg transition-all'
-                    : 'rounded-2xl bg-slate-950/75 border border-slate-800 p-4 opacity-75 transition-all';
+            if (tvActivePlayerName) tvActivePlayerName.textContent = activePlayer.name;
+            if (tvActiveTeamSubtitle) tvActiveTeamSubtitle.textContent = activeTeam.name;
+            if (tvRateDisplay) tvRateDisplay.textContent = `1 žeton = ${formatMoney(tokenVal)}`;
+            if (tvMoneyDisplay) tvMoneyDisplay.textContent = formatMoney(playerMoney);
+            if (tvTokensDisplay) tvTokensDisplay.textContent = formatTokensCz(activePlayer.tokens);
+            if (tvActiveTeamBankLabel) tvActiveTeamBankLabel.textContent = `Bank (${activeTeam.name}):`;
+            if (tvActiveTeamBankValue) tvActiveTeamBankValue.textContent = `${formatMoney(activeTeamMoney)} (${gameState.teams[activeTeamId].tokens} žet.)`;
 
-                document.getElementById('tvTeam1Title').textContent = `${gameState.team1Name} (${gameState.team1Players.length})`;
-                document.getElementById('tvTeam1Total').textContent = `${formatMoney(t1TotalTokens * rate)} (${t1TotalTokens} žet.)`;
+            [1, 2].forEach((tid) => {
+                const t = gameState.teams[tid];
+                const tMoney = t.tokens * tokenVal;
+                const titleEl = document.getElementById(`tvTeam${tid}Title`);
+                const totalEl = document.getElementById(`tvTeam${tid}Total`);
+                const gridEl = document.getElementById(`tvTeam${tid}PlayersGrid`);
+                const boxEl = document.getElementById(`tvTeamBox${tid}`);
 
-                document.getElementById('tvTeam2Title').textContent = `${gameState.team2Name} (${gameState.team2Players.length})`;
-                document.getElementById('tvTeam2Total').textContent = `${formatMoney(t2TotalTokens * rate)} (${t2TotalTokens} žet.)`;
-
-                document.getElementById('tvTeam1PlayersGrid').innerHTML = gameState.team1Players.map((p, idx) => {
-                    const isActive = teamNum === 1 && idx === playerIndex;
-                    const cardCls = isActive
-                        ? 'rounded-xl bg-cyan-500/20 border-2 border-cyan-400 px-2.5 py-2 transition-all'
-                        : 'rounded-xl bg-slate-900/90 border border-slate-800 px-2.5 py-2 transition-all';
-                    return `
-                        <div class="${cardCls}">
-                            <div class="text-xs font-bold text-white truncate">${escapeHtml(p.name)}</div>
-                            <div class="flex items-center justify-between text-[11px] mt-0.5">
-                                <span class="text-cyan-300 font-extrabold">${formatMoney((p.tokens || 0) * rate)}</span>
-                                <span class="text-slate-400">${p.tokens || 0} ž.</span>
+                if (titleEl) titleEl.textContent = t.name;
+                if (totalEl) totalEl.textContent = `${formatMoney(tMoney)} (${t.tokens} žet.)`;
+                if (boxEl) {
+                    boxEl.classList.toggle('ring-2', tid === activeTeamId);
+                    boxEl.classList.toggle('ring-cyan-400', tid === activeTeamId);
+                }
+                if (gridEl) {
+                    gridEl.innerHTML = t.players.map((p, idx) => {
+                        const isCurrent = tid === activeTeamId && idx === activePlayerIdx;
+                        return `
+                            <div class="rounded-xl px-2.5 py-2 border transition-all ${
+                                isCurrent
+                                    ? 'bg-cyan-500/20 border-cyan-400 text-white shadow-md shadow-cyan-500/15'
+                                    : 'bg-slate-900/80 border-slate-800 text-slate-300'
+                            }">
+                                <div class="text-xs font-extrabold truncate">${escapeHtml(p.name)}</div>
+                                <div class="flex items-center justify-between text-[11px] mt-0.5 font-mono-timer">
+                                    <span class="${isCurrent ? 'text-cyan-300 font-black' : 'text-slate-400'}">${p.tokens} žet.</span>
+                                    <span class="text-slate-400">${formatMoney(p.tokens * tokenVal)}</span>
+                                </div>
                             </div>
-                        </div>
-                    `;
-                }).join('');
+                        `;
+                    }).join('');
+                }
+            });
 
-                document.getElementById('tvTeam2PlayersGrid').innerHTML = gameState.team2Players.map((p, idx) => {
-                    const isActive = teamNum === 2 && idx === playerIndex;
-                    const cardCls = isActive
-                        ? 'rounded-xl bg-sky-500/20 border-2 border-sky-400 px-2.5 py-2 transition-all'
-                        : 'rounded-xl bg-slate-900/90 border border-slate-800 px-2.5 py-2 transition-all';
-                    return `
-                        <div class="${cardCls}">
-                            <div class="text-xs font-bold text-white truncate">${escapeHtml(p.name)}</div>
-                            <div class="flex items-center justify-between text-[11px] mt-0.5">
-                                <span class="text-sky-300 font-extrabold">${formatMoney((p.tokens || 0) * rate)}</span>
-                                <span class="text-slate-400">${p.tokens || 0} ž.</span>
-                            </div>
-                        </div>
-                    `;
-                }).join('');
+            // 2. Ovládací panel moderátora
+            const hostTeam1BtnLabel = document.getElementById('hostTeam1BtnLabel');
+            const hostTeam1BtnBadge = document.getElementById('hostTeam1BtnBadge');
+            const hostTeam2BtnLabel = document.getElementById('hostTeam2BtnLabel');
+            const hostTeam2BtnBadge = document.getElementById('hostTeam2BtnBadge');
+            const hostSelectTeam1Btn = document.getElementById('hostSelectTeam1Btn');
+            const hostSelectTeam2Btn = document.getElementById('hostSelectTeam2Btn');
+
+            if (hostTeam1BtnLabel) hostTeam1BtnLabel.textContent = gameState.teams[1].name;
+            if (hostTeam1BtnBadge) hostTeam1BtnBadge.textContent = `${gameState.teams[1].tokens} žet.`;
+            if (hostTeam2BtnLabel) hostTeam2BtnLabel.textContent = gameState.teams[2].name;
+            if (hostTeam2BtnBadge) hostTeam2BtnBadge.textContent = `${gameState.teams[2].tokens} žet.`;
+
+            if (hostSelectTeam1Btn && hostSelectTeam2Btn) {
+                hostSelectTeam1Btn.className = activeTeamId === 1
+                    ? 'py-2 px-3 rounded-xl border border-cyan-400 bg-cyan-500/20 text-cyan-200 text-xs font-black uppercase tracking-wider flex items-center justify-between transition cursor-pointer'
+                    : 'py-2 px-3 rounded-xl border border-slate-800 bg-slate-950/80 text-slate-400 text-xs font-black uppercase tracking-wider flex items-center justify-between transition cursor-pointer';
+                hostSelectTeam2Btn.className = activeTeamId === 2
+                    ? 'py-2 px-3 rounded-xl border border-sky-400 bg-sky-500/20 text-sky-200 text-xs font-black uppercase tracking-wider flex items-center justify-between transition cursor-pointer'
+                    : 'py-2 px-3 rounded-xl border border-slate-800 bg-slate-950/80 text-slate-400 text-xs font-black uppercase tracking-wider flex items-center justify-between transition cursor-pointer';
             }
 
-            if (currentRole === 'host') {
-                const rem = getCurrentRemainingSeconds(gameState);
-                document.getElementById('hostTimerDisplay').textContent = formatSeconds(rem);
-                document.getElementById('hostActivePlayerLabel').textContent = `${activeTeamName} • ${player.name}`;
-                document.getElementById('hostCurrentMoney').textContent = formatMoney(playerMoney);
-                document.getElementById('hostCurrentTokens').textContent = `${formatTokensCzech(player.tokens || 0)} • Tým: ${activeTeamTokens} žet.`;
-                document.getElementById('hostAddMoneyHint').textContent = `Přičte +${formatMoney(rate)} (${player.name} i ${activeTeamName})`;
-
-                const btnT1 = document.getElementById('hostSelectTeam1Btn');
-                const btnT2 = document.getElementById('hostSelectTeam2Btn');
-                document.getElementById('hostTeam1BtnLabel').textContent = gameState.team1Name;
-                document.getElementById('hostTeam1BtnBadge').textContent = `${t1TotalTokens} žet.`;
-                document.getElementById('hostTeam2BtnLabel').textContent = gameState.team2Name;
-                document.getElementById('hostTeam2BtnBadge').textContent = `${t2TotalTokens} žet.`;
-
-                btnT1.className = teamNum === 1
-                    ? 'py-2.5 px-3 rounded-xl border-2 border-cyan-400 bg-cyan-500/20 text-white text-xs font-black uppercase tracking-wider flex items-center justify-between transition cursor-pointer'
-                    : 'py-2.5 px-3 rounded-xl border border-slate-800 bg-slate-950/80 text-slate-400 text-xs font-bold uppercase tracking-wider flex items-center justify-between transition cursor-pointer';
-
-                btnT2.className = teamNum === 2
-                    ? 'py-2.5 px-3 rounded-xl border-2 border-sky-400 bg-sky-500/20 text-white text-xs font-black uppercase tracking-wider flex items-center justify-between transition cursor-pointer'
-                    : 'py-2.5 px-3 rounded-xl border border-slate-800 bg-slate-950/80 text-slate-400 text-xs font-bold uppercase tracking-wider flex items-center justify-between transition cursor-pointer';
-
-                const activeList = getTeamPlayers(gameState, teamNum);
-                const playersGrid = document.getElementById('hostPlayersGrid');
-                playersGrid.innerHTML = activeList.map((p, idx) => {
-                    const isSelected = idx === playerIndex;
-                    const cls = isSelected
-                        ? 'p-2.5 rounded-xl border-2 border-cyan-400 bg-cyan-500/20 text-white text-left transition active:scale-98 cursor-pointer'
-                        : 'p-2.5 rounded-xl border border-slate-800 bg-slate-950/80 text-slate-300 text-left transition active:scale-98 cursor-pointer';
+            const hostPlayersGrid = document.getElementById('hostPlayersGrid');
+            if (hostPlayersGrid) {
+                hostPlayersGrid.innerHTML = activeTeam.players.map((p, idx) => {
+                    const isSelected = idx === activePlayerIdx;
                     return `
-                        <button type="button" data-player-idx="${idx}" class="host-player-select-btn ${cls}">
-                            <div class="text-xs font-extrabold truncate">${escapeHtml(p.name)}</div>
-                            <div class="text-[11px] font-mono-timer text-cyan-300 mt-0.5">${p.tokens || 0} žet. (${formatMoney((p.tokens || 0) * rate)})</div>
+                        <button
+                            type="button"
+                            data-select-player="${idx}"
+                            class="p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                                isSelected
+                                    ? 'bg-cyan-500 border-cyan-300 text-slate-950 shadow-md'
+                                    : 'bg-slate-950/90 border-slate-800 hover:border-slate-600 text-slate-200'
+                            }"
+                        >
+                            <div class="text-xs font-black truncate">${escapeHtml(p.name)}</div>
+                            <div class="text-[11px] font-mono-timer mt-0.5 ${isSelected ? 'text-slate-900 font-bold' : 'text-cyan-300'}">
+                                ${p.tokens} žet. (${formatMoney(p.tokens * tokenVal)})
+                            </div>
                         </button>
                     `;
                 }).join('');
+            }
 
-                playersGrid.querySelectorAll('.host-player-select-btn').forEach((btn) => {
-                    btn.addEventListener('click', async () => {
-                        const nextIdx = Number(btn.dataset.playerIdx);
-                        if (nextIdx === playerIndex) return;
-                        await updateRoomState({
-                            activePlayerIndex: nextIdx,
-                            timerRunning: false,
-                            timerEndTimestamp: null,
-                            timerRemainingSeconds: gameState.roundDuration
-                        });
-                    });
-                });
+            const hostActivePlayerLabel = document.getElementById('hostActivePlayerLabel');
+            const hostCurrentMoney = document.getElementById('hostCurrentMoney');
+            const hostCurrentTokens = document.getElementById('hostCurrentTokens');
+            const hostAddMoneyHint = document.getElementById('hostAddMoneyHint');
 
-                const startBtn = document.getElementById('hostStartPauseBtn');
+            if (hostActivePlayerLabel) hostActivePlayerLabel.textContent = `${activePlayer.name} (${activeTeam.name})`;
+            if (hostCurrentMoney) hostCurrentMoney.textContent = formatMoney(playerMoney);
+            if (hostCurrentTokens) hostCurrentTokens.textContent = `${formatTokensCz(activePlayer.tokens)} • Tým: ${activeTeam.tokens} žet.`;
+            if (hostAddMoneyHint) hostAddMoneyHint.textContent = `Přičte +${formatMoney(tokenVal)} hráči i týmu`;
+
+            const startPauseBtn = document.getElementById('hostStartPauseBtn');
+            if (startPauseBtn) {
                 if (gameState.timerRunning) {
-                    startBtn.textContent = '⏸ PAUZA';
-                    startBtn.className = 'col-span-2 py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-98 text-slate-950 font-black text-base uppercase tracking-wider transition cursor-pointer';
+                    startPauseBtn.textContent = '⏸ PAUZA ČASU';
+                    startPauseBtn.className = 'col-span-2 py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-98 text-slate-950 font-black text-base uppercase tracking-wider transition cursor-pointer';
                 } else {
-                    startBtn.textContent = rem < gameState.roundDuration && rem > 0 ? '▶ POKRAČOVAT' : '▶ START ČASU';
-                    startBtn.className = 'col-span-2 py-3.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 active:scale-98 text-slate-950 font-black text-base uppercase tracking-wider transition cursor-pointer';
+                    startPauseBtn.textContent = '▶ START ČASU';
+                    startPauseBtn.className = 'col-span-2 py-3.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 active:scale-98 text-slate-950 font-black text-base uppercase tracking-wider transition cursor-pointer';
                 }
+            }
 
-                const t1Summary = gameState.team1Players.map(p => `${escapeHtml(p.name)} (${p.tokens || 0})`).join(', ');
-                const t2Summary = gameState.team2Players.map(p => `${escapeHtml(p.name)} (${p.tokens || 0})`).join(', ');
-                document.getElementById('hostSummaryText').innerHTML = `
-                    <div>
-                        <strong class="text-cyan-300">${escapeHtml(gameState.team1Name)}: ${t1TotalTokens} žet. = ${formatMoney(t1TotalTokens * rate)}</strong>
-                        <div class="text-[11px] text-slate-400">${t1Summary}</div>
-                    </div>
-                    <div>
-                        <strong class="text-sky-300">${escapeHtml(gameState.team2Name)}: ${t2TotalTokens} žet. = ${formatMoney(t2TotalTokens * rate)}</strong>
-                        <div class="text-[11px] text-slate-400">${t2Summary}</div>
-                    </div>
+            // Souhrn výsledků 1. kola
+            const summaryEl = document.getElementById('hostSummaryText');
+            if (summaryEl) {
+                const t1List = gameState.teams[1].players.map(p => `${escapeHtml(p.name)} (${p.tokens})`).join(', ');
+                const t2List = gameState.teams[2].players.map(p => `${escapeHtml(p.name)} (${p.tokens})`).join(', ');
+                summaryEl.innerHTML = `
+                    <div><strong class="text-cyan-300">${escapeHtml(gameState.teams[1].name)}:</strong> ${formatMoney(team1Money)} (${gameState.teams[1].tokens} žet.) — <span class="text-slate-400">${t1List}</span></div>
+                    <div><strong class="text-sky-300">${escapeHtml(gameState.teams[2].name)}:</strong> ${formatMoney(team2Money)} (${gameState.teams[2].tokens} žet.) — <span class="text-slate-400">${t2List}</span></div>
                 `;
             }
-        }
 
-        function escapeHtml(str) {
-            return String(str)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;');
-        }
-
-        // ==================== EDITOR HRÁČŮ V NASTAVENÍ ====================
-        let draftTeam1Players = [];
-        let draftTeam2Players = [];
-
-        function renderDraftPlayersEditor() {
-            const list1 = document.getElementById('team1PlayersEditorList');
-            const list2 = document.getElementById('team2PlayersEditorList');
-
-            list1.innerHTML = draftTeam1Players.map((p, idx) => `
-                <div class="flex items-center gap-1.5">
-                    <span class="text-[11px] font-mono-timer text-slate-500 w-4">${idx + 1}.</span>
-                    <input type="text" data-team="1" data-idx="${idx}" value="${escapeHtml(p.name)}" class="draft-player-input flex-1 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-white outline-none focus:border-cyan-400">
-                    <span class="text-[10px] font-mono-timer text-slate-400 px-1">${p.tokens || 0} ž.</span>
-                    ${draftTeam1Players.length > 1 ? `<button type="button" data-team="1" data-idx="${idx}" class="remove-draft-player px-2 py-1 rounded bg-slate-900 hover:bg-rose-950 text-slate-400 hover:text-rose-300 text-xs cursor-pointer">✕</button>` : ''}
-                </div>
-            `).join('');
-
-            list2.innerHTML = draftTeam2Players.map((p, idx) => `
-                <div class="flex items-center gap-1.5">
-                    <span class="text-[11px] font-mono-timer text-slate-500 w-4">${idx + 1}.</span>
-                    <input type="text" data-team="2" data-idx="${idx}" value="${escapeHtml(p.name)}" class="draft-player-input flex-1 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-white outline-none focus:border-sky-400">
-                    <span class="text-[10px] font-mono-timer text-slate-400 px-1">${p.tokens || 0} ž.</span>
-                    ${draftTeam2Players.length > 1 ? `<button type="button" data-team="2" data-idx="${idx}" class="remove-draft-player px-2 py-1 rounded bg-slate-900 hover:bg-rose-950 text-slate-400 hover:text-rose-300 text-xs cursor-pointer">✕</button>` : ''}
-                </div>
-            `).join('');
-
-            document.querySelectorAll('.draft-player-input').forEach((inp) => {
-                inp.addEventListener('input', (e) => {
-                    const t = Number(e.target.dataset.team);
-                    const i = Number(e.target.dataset.idx);
-                    if (t === 1 && draftTeam1Players[i]) draftTeam1Players[i].name = e.target.value;
-                    if (t === 2 && draftTeam2Players[i]) draftTeam2Players[i].name = e.target.value;
-                });
-            });
-
-            document.querySelectorAll('.remove-draft-player').forEach((btn) => {
-                btn.addEventListener('click', (e) => {
-                    const t = Number(e.currentTarget.dataset.team);
-                    const i = Number(e.currentTarget.dataset.idx);
-                    if (t === 1 && draftTeam1Players.length > 1) draftTeam1Players.splice(i, 1);
-                    if (t === 2 && draftTeam2Players.length > 1) draftTeam2Players.splice(i, 1);
-                    renderDraftPlayersEditor();
-                });
-            });
-        }
-
-        function populateSettingsInputs() {
-            document.getElementById('team1NameInput').value = gameState.team1Name;
-            document.getElementById('team2NameInput').value = gameState.team2Name;
-            document.getElementById('tokenValueSelect').value = String(gameState.tokenValue);
-            document.getElementById('roundDurationSelect').value = String(gameState.roundDuration);
-            draftTeam1Players = gameState.team1Players.map(p => ({ ...p }));
-            draftTeam2Players = gameState.team2Players.map(p => ({ ...p }));
-            renderDraftPlayersEditor();
-        }
-
-        // ==================== OVLÁDACÍ UDÁLOSTI ====================
-        function initAppBindings() {
-            const urlParams = new URLSearchParams(window.location.search);
-            const urlRoom = (urlParams.get('room') || '').trim().toUpperCase();
-            const urlRole = (urlParams.get('role') || '').trim().toLowerCase();
-            const roomInput = document.getElementById('roomCodeInput');
-            if (roomInput) {
-                roomInput.value = urlRoom || roomInput.value || 'LOV1';
+            // Nastavení formuláře (pokud není uživatel uvnitř inputu)
+            const settingsPanel = document.getElementById('hostSettingsPanel');
+            if (settingsPanel && settingsPanel.classList.contains('hidden')) {
+                const tokenSel = document.getElementById('tokenValueSelect');
+                const durSel = document.getElementById('roundDurationSelect');
+                const t1In = document.getElementById('team1NameInput');
+                const t2In = document.getElementById('team2NameInput');
+                if (tokenSel) tokenSel.value = String(tokenVal);
+                if (durSel) durSel.value = String(gameState.roundDuration);
+                if (t1In) t1In.value = gameState.teams[1].name;
+                if (t2In) t2In.value = gameState.teams[2].name;
             }
 
-            const bindClick = (id, handler) => {
-                const el = document.getElementById(id);
-                if (el) el.addEventListener('click', handler);
-            };
+            updateTimerVisuals(getCurrentRemainingSeconds());
+        }
 
+        // ==================== INICIALIZACE A OVLÁDACÍ UDÁLOSTI ====================
+        document.addEventListener('DOMContentLoaded', () => {
+            initFirebase();
+
+            const params = new URLSearchParams(window.location.search);
+            const urlRoom = (params.get('room') || 'LOV1').trim().toUpperCase();
+            const urlRole = params.get('role');
+            const roomInput = document.getElementById('roomCodeInput');
+            if (roomInput) roomInput.value = urlRoom;
+
+            document.getElementById('generateCodeBtn')?.addEventListener('click', () => {
+                const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                let code = 'LOV';
+                code += chars[Math.floor(Math.random() * chars.length)];
+                if (roomInput) roomInput.value = code;
+            });
+
+            document.getElementById('selectTvBtn')?.addEventListener('click', () => joinRoom('tv'));
+            document.getElementById('selectHostBtn')?.addEventListener('click', () => joinRoom('host'));
+
+            document.getElementById('tvAudioToggleBtn')?.addEventListener('click', () => {
+                soundEngine.unlock();
+                soundEngine.playCoin();
+                updateTvAudioButton();
+            });
+
+            document.getElementById('tvFullscreenBtn')?.addEventListener('click', () => {
+                if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen?.().catch(() => {});
+                } else {
+                    document.exitFullscreen?.().catch(() => {});
+                }
+            });
+
+            const exitToSetup = () => {
+                clearInterval(tvTimerInterval);
+                clearInterval(hostTimerInterval);
+                document.getElementById('tvScreen')?.classList.add('hidden');
+                document.getElementById('hostScreen')?.classList.add('hidden');
+                document.getElementById('setupScreen')?.classList.remove('hidden');
+                currentRole = null;
+            };
+            document.getElementById('tvExitBtn')?.addEventListener('click', exitToSetup);
+            document.getElementById('hostExitBtn')?.addEventListener('click', exitToSetup);
+
+            // Přechod do 2. kola (kolo2.html)
             document.querySelectorAll('[data-go-round2]').forEach((btn) => {
                 btn.addEventListener('click', async (e) => {
                     e.preventDefault();
                     const currentCode = (document.getElementById('roomCodeInput')?.value || roomCode || 'LOV1').trim().toUpperCase();
                     if (currentRole === 'host' && roomCode) {
-                        await updateRoomState({ activeStage: 'round2', stageNavToken: makeEventId() });
+                        await updateRoomState({ activeStage: 'round2', stageNavToken: makeEventId(), stageNavTimestamp: Date.now() });
                     }
                     const roleParam = currentRole ? `&role=${encodeURIComponent(currentRole)}` : '';
                     window.location.href = `kolo2.html?room=${encodeURIComponent(currentCode)}${roleParam}`;
                 });
             });
 
-            bindClick('generateCodeBtn', () => {
-                if (roomInput) roomInput.value = generateRandomRoomCode();
-            });
-            bindClick('selectTvBtn', () => joinRoom('tv'));
-            bindClick('selectHostBtn', () => joinRoom('host'));
-
-            bindClick('tvAudioToggleBtn', () => {
-                soundEngine.toggle();
-            });
-            bindClick('tvFullscreenBtn', () => {
-                if (!document.fullscreenElement) {
-                    document.documentElement.requestFullscreen().catch(() => {});
-                } else {
-                    document.exitFullscreen().catch(() => {});
-                }
-            });
-            bindClick('tvExitBtn', () => {
-                if (unsubscribeRoom) unsubscribeRoom();
-                clearInterval(tvTimerInterval);
-                document.getElementById('tvScreen')?.classList.add('hidden');
-                document.getElementById('setupScreen')?.classList.remove('hidden');
-            });
-
-            bindClick('hostExitBtn', () => {
-                if (unsubscribeRoom) unsubscribeRoom();
-                clearInterval(hostTimerInterval);
-                document.getElementById('hostScreen')?.classList.add('hidden');
-                document.getElementById('setupScreen')?.classList.remove('hidden');
-            });
-
-            bindClick('hostSettingsToggleBtn', () => {
+            // Otevření / zavření nastavení týmů a hráčů
+            document.getElementById('hostSettingsToggleBtn')?.addEventListener('click', () => {
                 const panel = document.getElementById('hostSettingsPanel');
                 if (!panel) return;
+                const willOpen = panel.classList.contains('hidden');
                 panel.classList.toggle('hidden');
-                if (!panel.classList.contains('hidden')) populateSettingsInputs();
+                if (willOpen) {
+                    const tokenSel = document.getElementById('tokenValueSelect');
+                    const durSel = document.getElementById('roundDurationSelect');
+                    const t1In = document.getElementById('team1NameInput');
+                    const t2In = document.getElementById('team2NameInput');
+                    if (tokenSel) tokenSel.value = String(gameState.tokenValue);
+                    if (durSel) durSel.value = String(gameState.roundDuration);
+                    if (t1In) t1In.value = gameState.teams[1].name;
+                    if (t2In) t2In.value = gameState.teams[2].name;
+                    renderSettingsPlayersEditors();
+                }
             });
-            bindClick('closeSettingsBtn', () => {
+
+            document.getElementById('closeSettingsBtn')?.addEventListener('click', () => {
                 document.getElementById('hostSettingsPanel')?.classList.add('hidden');
             });
 
-            bindClick('addPlayerTeam1Btn', () => {
-                draftTeam1Players.push({ name: `Hráč ${draftTeam1Players.length + 1}`, tokens: 0 });
-                renderDraftPlayersEditor();
+            // Přidání hráče do Týmu 1 nebo 2
+            [1, 2].forEach((tid) => {
+                document.getElementById(`addPlayerTeam${tid}Btn`)?.addEventListener('click', () => {
+                    const nextPlayers = [...gameState.teams[tid].players];
+                    nextPlayers.push({ name: `Hráč ${nextPlayers.length + 1}`, tokens: 0 });
+                    gameState.teams[tid].players = nextPlayers;
+                    renderSettingsPlayersEditors();
+                });
             });
 
-            bindClick('addPlayerTeam2Btn', () => {
-                draftTeam2Players.push({ name: `Hráč ${draftTeam2Players.length + 1}`, tokens: 0 });
-                renderDraftPlayersEditor();
+            // Delegování kliknutí na odebrání hráče v editoru
+            document.getElementById('hostSettingsPanel')?.addEventListener('click', (e) => {
+                const removeBtn = e.target.closest('[data-remove-player]');
+                if (!removeBtn) return;
+                const [tidStr, idxStr] = removeBtn.dataset.removePlayer.split(':');
+                const tid = Number(tidStr);
+                const idx = Number(idxStr);
+                if (gameState.teams[tid].players.length <= 1) {
+                    showToast('V týmu musí zůstat alespoň 1 hráč.');
+                    return;
+                }
+                gameState.teams[tid].players.splice(idx, 1);
+                renderSettingsPlayersEditors();
             });
 
-            bindClick('saveSettingsBtn', async () => {
-                const newDuration = Number(document.getElementById('roundDurationSelect')?.value) || 60;
-                const cleanT1 = draftTeam1Players.map((p, i) => ({
-                    name: p.name.trim() || `Hráč ${i + 1}`,
-                    tokens: Number(p.tokens) || 0
-                }));
-                const cleanT2 = draftTeam2Players.map((p, i) => ({
-                    name: p.name.trim() || `Hráč ${i + 1}`,
-                    tokens: Number(p.tokens) || 0
-                }));
+            // Uložení názvů týmů, jmen hráčů, kurzu a délky kola
+            document.getElementById('saveSettingsBtn')?.addEventListener('click', async () => {
+                const tokenVal = Number(document.getElementById('tokenValueSelect')?.value) || 5000;
+                const roundDur = Number(document.getElementById('roundDurationSelect')?.value) || 60;
+                const t1Name = (document.getElementById('team1NameInput')?.value || 'Tým 1').trim();
+                const t2Name = (document.getElementById('team2NameInput')?.value || 'Tým 2').trim();
 
-                const activeList = gameState.activeTeam === 2 ? cleanT2 : cleanT1;
-                const safePlayerIdx = Math.min(gameState.activePlayerIndex || 0, activeList.length - 1);
-
-                const patch = {
-                    team1Name: document.getElementById('team1NameInput')?.value.trim() || 'Tým 1',
-                    team2Name: document.getElementById('team2NameInput')?.value.trim() || 'Tým 2',
-                    tokenValue: Number(document.getElementById('tokenValueSelect')?.value) || 5000,
-                    roundDuration: newDuration,
-                    team1Players: cleanT1,
-                    team2Players: cleanT2,
-                    activePlayerIndex: Math.max(0, safePlayerIdx)
+                const readPlayers = (tid) => {
+                    const inputs = document.querySelectorAll(`[data-edit-player^="${tid}:"]`);
+                    return Array.from(inputs).map((inp, idx) => ({
+                        name: (inp.value || `Hráč ${idx + 1}`).trim(),
+                        tokens: Number(gameState.teams[tid].players[idx]?.tokens) || 0
+                    }));
                 };
 
-                if (!gameState.timerRunning) {
-                    patch.timerRemainingSeconds = newDuration;
-                    patch.timerEndTimestamp = null;
-                }
+                const nextTeams = {
+                    1: { ...gameState.teams[1], name: t1Name, players: readPlayers(1) },
+                    2: { ...gameState.teams[2], name: t2Name, players: readPlayers(2) }
+                };
 
-                await updateRoomState(patch);
+                await updateRoomState({
+                    tokenValue: tokenVal,
+                    roundDuration: roundDur,
+                    timerRunning: false,
+                    timerRemaining: roundDur,
+                    timerEndTimestamp: null,
+                    teams: nextTeams
+                });
+
                 document.getElementById('hostSettingsPanel')?.classList.add('hidden');
-                showToast('Týmy a jména hráčů uloženy');
+                showToast('Týmy a hráči uloženi!');
             });
 
-            bindClick('resetAllScoresBtn', async () => {
-                const resetT1 = gameState.team1Players.map(p => ({ ...p, tokens: 0 }));
-                const resetT2 = gameState.team2Players.map(p => ({ ...p, tokens: 0 }));
-                draftTeam1Players = resetT1.map(p => ({ ...p }));
-                draftTeam2Players = resetT2.map(p => ({ ...p }));
-                renderDraftPlayersEditor();
-
-                await updateRoomState({
-                    team1Players: resetT1,
-                    team2Players: resetT2,
-                    timerRunning: false,
-                    timerEndTimestamp: null,
-                    timerRemainingSeconds: gameState.roundDuration
-                });
-                showToast('Všechny žetony byly vynulovány');
+            document.getElementById('resetAllScoresBtn')?.addEventListener('click', async () => {
+                const nextTeams = {
+                    1: {
+                        ...gameState.teams[1],
+                        players: gameState.teams[1].players.map(p => ({ ...p, tokens: 0 }))
+                    },
+                    2: {
+                        ...gameState.teams[2],
+                        players: gameState.teams[2].players.map(p => ({ ...p, tokens: 0 }))
+                    }
+                };
+                await updateRoomState({ teams: nextTeams });
+                showToast('Všechny žetony byly vynulovány.');
             });
 
-            bindClick('hostSelectTeam1Btn', async () => {
-                if (gameState.activeTeam === 1) return;
-                await updateRoomState({
-                    activeTeam: 1,
-                    activePlayerIndex: 0,
-                    timerRunning: false,
-                    timerEndTimestamp: null,
-                    timerRemainingSeconds: gameState.roundDuration
-                });
+            // Přepínání týmu a hráče na řadě
+            document.getElementById('hostSelectTeam1Btn')?.addEventListener('click', () => {
+                updateRoomState({ activeTeamId: 1, activePlayerIndex: 0 });
+            });
+            document.getElementById('hostSelectTeam2Btn')?.addEventListener('click', () => {
+                updateRoomState({ activeTeamId: 2, activePlayerIndex: 0 });
             });
 
-            bindClick('hostSelectTeam2Btn', async () => {
-                if (gameState.activeTeam === 2) return;
-                await updateRoomState({
-                    activeTeam: 2,
-                    activePlayerIndex: 0,
+            document.getElementById('hostPlayersGrid')?.addEventListener('click', (e) => {
+                const btn = e.target.closest('[data-select-player]');
+                if (!btn) return;
+                const idx = Number(btn.dataset.selectPlayer) || 0;
+                const dur = Number(gameState.roundDuration) || 60;
+                updateRoomState({
+                    activePlayerIndex: idx,
                     timerRunning: false,
-                    timerEndTimestamp: null,
-                    timerRemainingSeconds: gameState.roundDuration
+                    timerRemaining: dur,
+                    timerEndTimestamp: null
                 });
             });
 
-            bindClick('hostStartPauseBtn', async () => {
+            // Ovládání časomíry
+            document.getElementById('hostStartPauseBtn')?.addEventListener('click', () => {
                 if (gameState.timerRunning) {
-                    const rem = getCurrentRemainingSeconds(gameState);
-                    await updateRoomState({
+                    const rem = getCurrentRemainingSeconds();
+                    updateRoomState({
                         timerRunning: false,
-                        timerEndTimestamp: null,
-                        timerRemainingSeconds: rem
+                        timerRemaining: rem,
+                        timerEndTimestamp: null
                     });
                 } else {
-                    let startFrom = getCurrentRemainingSeconds(gameState);
-                    if (startFrom <= 0) startFrom = gameState.roundDuration;
-                    const isFreshStart = Math.abs(startFrom - gameState.roundDuration) < 0.2;
-
-                    await updateRoomState({
+                    const rem = getCurrentRemainingSeconds() > 0 ? getCurrentRemainingSeconds() : (Number(gameState.roundDuration) || 60);
+                    updateRoomState({
                         timerRunning: true,
-                        timerEndTimestamp: Date.now() + startFrom * 1000,
-                        timerRemainingSeconds: startFrom,
-                        lastSoundEvent: isFreshStart ? { id: makeEventId(), type: 'start' } : gameState.lastSoundEvent
+                        timerRemaining: rem,
+                        timerEndTimestamp: Date.now() + rem * 1000
                     });
                 }
             });
 
-            bindClick('hostResetTimerBtn', async () => {
-                await updateRoomState({
+            document.getElementById('hostResetTimerBtn')?.addEventListener('click', () => {
+                const dur = Number(gameState.roundDuration) || 60;
+                updateRoomState({
                     timerRunning: false,
-                    timerEndTimestamp: null,
-                    timerRemainingSeconds: gameState.roundDuration
+                    timerRemaining: dur,
+                    timerEndTimestamp: null
                 });
             });
 
-            bindClick('hostCorrectBtn', async () => {
-                const { teamNum, playerIndex } = getActivePlayer(gameState);
-                if (teamNum === 1) {
-                    const updated = gameState.team1Players.map((p, i) =>
-                        i === playerIndex ? { ...p, tokens: (p.tokens || 0) + 1 } : p
-                    );
-                    await updateRoomState({
-                        team1Players: updated,
-                        lastSoundEvent: { id: makeEventId(), type: 'correct' }
-                    });
-                } else {
-                    const updated = gameState.team2Players.map((p, i) =>
-                        i === playerIndex ? { ...p, tokens: (p.tokens || 0) + 1 } : p
-                    );
-                    await updateRoomState({
-                        team2Players: updated,
-                        lastSoundEvent: { id: makeEventId(), type: 'correct' }
-                    });
-                }
-            });
-
-            bindClick('hostWrongBtn', async () => {
-                await updateRoomState({
-                    lastSoundEvent: { id: makeEventId(), type: 'wrong' }
+            // Přičítání a odebírání žetonů aktivnímu hráči (a týmu)
+            document.getElementById('hostCorrectBtn')?.addEventListener('click', () => {
+                const tid = gameState.activeTeamId === 2 ? 2 : 1;
+                const idx = Math.min(gameState.activePlayerIndex, gameState.teams[tid].players.length - 1);
+                const nextPlayers = gameState.teams[tid].players.map((p, i) =>
+                    i === idx ? { ...p, tokens: (Number(p.tokens) || 0) + 1 } : p
+                );
+                updateRoomState({
+                    teams: {
+                        ...gameState.teams,
+                        [tid]: { ...gameState.teams[tid], players: nextPlayers }
+                    },
+                    lastSoundEvent: { id: makeEventId(), type: 'coin', timestamp: Date.now() }
                 });
             });
 
-            bindClick('hostMinusTokenBtn', async () => {
-                const { teamNum, playerIndex, player } = getActivePlayer(gameState);
-                if ((player.tokens || 0) <= 0) return;
+            document.getElementById('hostWrongBtn')?.addEventListener('click', () => {
+                updateRoomState({
+                    lastSoundEvent: { id: makeEventId(), type: 'wrong', timestamp: Date.now() }
+                });
+            });
 
-                if (teamNum === 1) {
-                    const updated = gameState.team1Players.map((p, i) =>
-                        i === playerIndex ? { ...p, tokens: Math.max(0, (p.tokens || 0) - 1) } : p
-                    );
-                    await updateRoomState({ team1Players: updated });
-                } else {
-                    const updated = gameState.team2Players.map((p, i) =>
-                        i === playerIndex ? { ...p, tokens: Math.max(0, (p.tokens || 0) - 1) } : p
-                    );
-                    await updateRoomState({ team2Players: updated });
+            document.getElementById('hostMinusTokenBtn')?.addEventListener('click', () => {
+                const tid = gameState.activeTeamId === 2 ? 2 : 1;
+                const idx = Math.min(gameState.activePlayerIndex, gameState.teams[tid].players.length - 1);
+                const nextPlayers = gameState.teams[tid].players.map((p, i) =>
+                    i === idx ? { ...p, tokens: Math.max(0, (Number(p.tokens) || 0) - 1) } : p
+                );
+                updateRoomState({
+                    teams: {
+                        ...gameState.teams,
+                        [tid]: { ...gameState.teams[tid], players: nextPlayers }
+                    }
+                });
+            });
+
+            // Kopírování souhrnu výsledků
+            document.getElementById('copySummaryBtn')?.addEventListener('click', () => {
+                const tokenVal = Number(gameState.tokenValue) || 5000;
+                const lines = [1, 2].map((tid) => {
+                    const t = gameState.teams[tid];
+                    const pStr = t.players.map(p => `${p.name}: ${p.tokens} žet.`).join(', ');
+                    return `${t.name}: ${formatMoney(t.tokens * tokenVal)} (${t.tokens} žet.) [${pStr}]`;
+                });
+                const text = lines.join('\n');
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                document.body.appendChild(ta);
+                ta.select();
+                try {
+                    document.execCommand('copy');
+                    showToast('Výsledky 1. kola zkopírovány do schránky!');
+                } catch (e) {
+                    showToast('Nepodařilo se zkopírovat.');
                 }
+                document.body.removeChild(ta);
             });
 
-            bindClick('copySummaryBtn', () => {
-                const rate = Number(gameState.tokenValue) || 5000;
-                const t1Total = getTeamTotalTokens(gameState, 1);
-                const t2Total = getTeamTotalTokens(gameState, 2);
-
-                const lines = [
-                    `NA LOVU – Výsledky 1. kola (1 žeton = ${formatMoney(rate)}):`,
-                    `\n${gameState.team1Name} – Celkem: ${t1Total} žet. (${formatMoney(t1Total * rate)})`,
-                    ...gameState.team1Players.map(p => `  • ${p.name}: ${p.tokens || 0} žet. (${formatMoney((p.tokens || 0) * rate)})`),
-                    `\n${gameState.team2Name} – Celkem: ${t2Total} žet. (${formatMoney(t2Total * rate)})`,
-                    ...gameState.team2Players.map(p => `  • ${p.name}: ${p.tokens || 0} žet. (${formatMoney((p.tokens || 0) * rate)})`)
-                ].join('\n');
-
-                const tempArea = document.createElement('textarea');
-                tempArea.value = lines;
-                document.body.appendChild(tempArea);
-                tempArea.select();
-                document.execCommand('copy');
-                document.body.removeChild(tempArea);
-                showToast('Přehled hráčů a týmů zkopírován!');
-            });
-
-            initFirebase();
-
-            if (urlRoom && (urlRole === 'tv' || urlRole === 'host')) {
+            if (urlRole === 'tv' || urlRole === 'host') {
                 joinRoom(urlRole);
             }
-        }
-
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', initAppBindings);
-        } else {
-            initAppBindings();
-        }
+        });
     </script>
 </body>
 </html>
