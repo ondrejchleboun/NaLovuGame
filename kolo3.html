@@ -833,21 +833,45 @@
         }
 
         async function importFromPreviousRounds(silent = false) {
-            if (!firebaseOnline || !db || !roomCode) {
-                if (!silent) showToast('Firebase není online.');
+            let r1 = null;
+            let r2 = null;
+
+            if (firebaseOnline && db && roomCode) {
+                try {
+                    const [r1Snap, r2Snap] = await Promise.all([
+                        get(ref(db, `games/${roomCode}/round1`)),
+                        get(ref(db, `games/${roomCode}/round2`))
+                    ]);
+                    r1 = r1Snap.exists() ? r1Snap.val() : null;
+                    r2 = r2Snap.exists() ? r2Snap.val() : null;
+                } catch (err) {
+                    console.warn('Chyba čtení z Firebase při importu:', err);
+                }
+            }
+
+            // Záložní načtení z localStorage (pokud nebylo nalezeno ve Firebase)
+            if (!r2 && roomCode) {
+                try {
+                    const rawLocalR2 = localStorage.getItem(`nalovu_r2_${roomCode}`);
+                    if (rawLocalR2) r2 = JSON.parse(rawLocalR2);
+                } catch (e) {}
+            }
+            if (!r1 && roomCode) {
+                try {
+                    const rawLocalR1 = localStorage.getItem(`nalovu_r1_${roomCode}`);
+                    if (rawLocalR1) r1 = JSON.parse(rawLocalR1);
+                } catch (e) {}
+            }
+
+            if (!r1 && !r2) {
+                if (!silent) showToast('V databázi zatím nejsou data z 1. ani 2. kola.');
                 return;
             }
-            try {
-                const [r1Snap, r2Snap] = await Promise.all([
-                    get(ref(db, `games/${roomCode}/round1`)),
-                    get(ref(db, `games/${roomCode}/round2`))
-                ]);
-                const r1 = r1Snap.exists() ? r1Snap.val() : null;
-                const r2 = r2Snap.exists() ? r2Snap.val() : null;
 
+            try {
                 const tokenVal = Number((r2 && r2.tokenValue) || (r1 && r1.tokenValue) || gameState.tokenValue || 5000);
-                const t1Name = (r2 && r2.team1Name) || (r1 && r1.team1Name) || gameState.teams[1].name || 'Tým 1';
-                const t2Name = (r2 && r2.team2Name) || (r1 && r1.team2Name) || gameState.teams[2].name || 'Tým 2';
+                const t1Name = (r2 && r2.team1Name) || (r2 && r2.teams && r2.teams[1]?.name) || (r1 && r1.team1Name) || (r1 && r1.teams && r1.teams[1]?.name) || gameState.teams[1].name || 'Tým 1';
+                const t2Name = (r2 && r2.team2Name) || (r2 && r2.teams && r2.teams[2]?.name) || (r1 && r1.team2Name) || (r1 && r1.teams && r1.teams[2]?.name) || gameState.teams[2].name || 'Tým 2';
 
                 let t1Tokens = gameState.teams[1].tokens;
                 let t2Tokens = gameState.teams[2].tokens;
@@ -855,19 +879,21 @@
                 let t2Bonus = gameState.teams[2].bonusSteps;
 
                 if (r2 && r2.duels) {
-                    const duels = Object.values(r2.duels);
+                    const duels = Array.isArray(r2.duels) ? r2.duels : Object.values(r2.duels);
                     let sumT1Tokens = 0;
                     let sumT1Wins = 0;
                     let sumT2Tokens = 0;
                     let sumT2Wins = 0;
                     duels.forEach((d) => {
                         if (!d) return;
-                        if (Number(d.teamId) === 1 && d.status === 'won') {
-                            sumT1Tokens += Number(d.stakeTokens) || 0;
+                        const isWon = d.status === 'won' || (Number(d.teamStep) >= 8 && d.status !== 'caught');
+                        const stake = Number(d.stakeTokens ?? d.tokens ?? 0) || 0;
+                        if (Number(d.teamId) === 1 && isWon) {
+                            sumT1Tokens += stake;
                             sumT1Wins += 1;
                         }
-                        if (Number(d.teamId) === 2 && d.status === 'won') {
-                            sumT2Tokens += Number(d.stakeTokens) || 0;
+                        if (Number(d.teamId) === 2 && isWon) {
+                            sumT2Tokens += stake;
                             sumT2Wins += 1;
                         }
                     });
@@ -888,7 +914,7 @@
                     }
                 });
 
-                if (!silent) showToast('Banky a náskoky ze 2. kola byly načteny!');
+                if (!silent) showToast(`Načteno: ${t1Name} (${formatMoney(t1Tokens * tokenVal)}) • ${t2Name} (${formatMoney(t2Tokens * tokenVal)})`);
             } catch (err) {
                 console.error('Chyba načítání z předchozích kol:', err);
                 if (!silent) showToast('Nepodařilo se načíst data ze 2. kola.');
@@ -1008,7 +1034,9 @@
                     const snap = await get(r3Ref);
                     if (snap.exists()) {
                         applyIncomingRound3(snap.val(), lastSoundRef);
-                    } else if (role === 'host') {
+                    }
+                    // Při vstupu moderátora vždy automaticky dosynchronizujeme aktuální banky a náskoky ze 2. kola
+                    if (role === 'host') {
                         await importFromPreviousRounds(true);
                         await updateRound3State({ activeStage: 'round3' });
                     }
@@ -1021,6 +1049,8 @@
                         applyIncomingRound3(snapshot.val(), lastSoundRef);
                     }
                 });
+            } else if (role === 'host') {
+                await importFromPreviousRounds(true);
             }
 
             startTimerLoops();
