@@ -1398,14 +1398,23 @@
                     e.preventDefault();
                     const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}` : '';
                     const target = `kolo2.html${codeParam}`;
-                    if (window.location.protocol !== 'blob:') {
-                        window.location.href = target;
-                        return;
+
+                    if (window.location.protocol !== 'blob:' && window.location.protocol !== 'about:') {
+                        try {
+                            const res = await fetch('kolo2.html', { method: 'HEAD' });
+                            if (res.ok) {
+                                window.location.href = target;
+                                return;
+                            }
+                        } catch (_) {
+                            if (window.location.protocol === 'file:') {
+                                window.location.href = target;
+                                return;
+                            }
+                        }
                     }
-                    const opened = window.open(target, '_blank');
-                    if (!opened) {
-                        showToast('V náhledu editoru přepněte záložku souboru na 2. kolo (kolo2.html).');
-                    }
+
+                    showToast('V náhledu editoru klikněte nahoře na záložku „kolo2.html“ (na webu se přepne automaticky).');
                 });
             });
 
