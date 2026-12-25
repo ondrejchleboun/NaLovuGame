@@ -905,13 +905,17 @@
             gameState = mergeRound2State(rawData);
             saveLocalRound2(roomCode, gameState);
 
-            if (currentRole === 'tv' && gameState.activeStage === 'round3') {
-                window.location.href = `kolo3.html?room=${encodeURIComponent(roomCode)}&role=tv`;
-                return;
-            }
-            if (currentRole === 'tv' && gameState.activeStage === 'round1') {
-                window.location.href = `index.html?room=${encodeURIComponent(roomCode)}&role=tv`;
-                return;
+            // Reagujeme na přepnutí kola pouze pokud došlo ke změně až PO otevření této stránky
+            if (currentRole === 'tv' && gameState.stageNavToken && gameState.stageNavToken !== lastSoundRef.navToken) {
+                lastSoundRef.navToken = gameState.stageNavToken;
+                if (gameState.activeStage === 'round3') {
+                    window.location.href = `kolo3.html?room=${encodeURIComponent(roomCode)}&role=tv`;
+                    return;
+                }
+                if (gameState.activeStage === 'round1') {
+                    window.location.href = `index.html?room=${encodeURIComponent(roomCode)}&role=tv`;
+                    return;
+                }
             }
 
             if (currentRole === 'tv' && gameState.lastSoundEvent && gameState.lastSoundEvent.id !== lastSoundRef.value) {
@@ -948,7 +952,13 @@
 
             const localR2 = loadLocalRound2(roomCode);
             gameState = localR2 ? mergeRound2State(localR2) : createDefaultRound2State(round1Data);
-            const lastSoundRef = { value: gameState.lastSoundEvent?.id || null };
+            gameState.activeStage = 'round2';
+            saveLocalRound2(roomCode, gameState);
+
+            const lastSoundRef = {
+                value: gameState.lastSoundEvent?.id || null,
+                navToken: gameState.stageNavToken || null
+            };
 
             if (db) {
                 // Posloucháme i případné dodatečné úpravy jmen z 1. kola
@@ -965,8 +975,11 @@
                     if (!snap.exists()) {
                         await set(r2Ref, gameState);
                     } else {
-                        gameState = mergeRound2State(snap.val());
+                        const existing = snap.val();
+                        lastSoundRef.navToken = existing.stageNavToken || null;
+                        gameState = mergeRound2State({ ...existing, activeStage: 'round2' });
                         lastSoundRef.value = gameState.lastSoundEvent?.id || null;
+                        await update(r2Ref, { activeStage: 'round2' });
                     }
                 } catch (err) {
                     console.warn('Firebase round2 fallback:', err);
@@ -1340,7 +1353,7 @@
                     e.preventDefault();
                     const currentCode = (document.getElementById('roomCodeInput')?.value || roomCode || 'LOV1').trim().toUpperCase();
                     if (currentRole === 'host' && roomCode) {
-                        await updateRound2State({ activeStage: 'round1' });
+                        await updateRound2State({ activeStage: 'round1', stageNavToken: crypto.randomUUID() });
                     }
                     const roleParam = currentRole ? `&role=${encodeURIComponent(currentRole)}` : '';
                     window.location.href = `index.html?room=${encodeURIComponent(currentCode)}${roleParam}`;
@@ -1353,7 +1366,7 @@
                     e.preventDefault();
                     const currentCode = (document.getElementById('roomCodeInput')?.value || roomCode || 'LOV1').trim().toUpperCase();
                     if (currentRole === 'host' && roomCode) {
-                        await updateRound2State({ activeStage: 'round3' });
+                        await updateRound2State({ activeStage: 'round3', stageNavToken: crypto.randomUUID() });
                     }
                     const roleParam = currentRole ? `&role=${encodeURIComponent(currentRole)}` : '';
                     window.location.href = `kolo3.html?room=${encodeURIComponent(currentCode)}${roleParam}`;
