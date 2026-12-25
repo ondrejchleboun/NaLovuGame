@@ -955,6 +955,11 @@
             gameState = mergeRound3State(rawData);
             saveLocalRound3(roomCode, gameState);
 
+            if (currentRole === 'tv' && gameState.activeStage === 'round2') {
+                window.location.href = `kolo2.html?room=${encodeURIComponent(roomCode)}&role=tv`;
+                return;
+            }
+
             if (currentRole === 'tv' && gameState.lastSoundEvent && gameState.lastSoundEvent.id !== lastSoundRef.value) {
                 lastSoundRef.value = gameState.lastSoundEvent.id;
                 const t = gameState.lastSoundEvent.type;
@@ -1379,9 +1384,10 @@
         function initAppBindings() {
             const urlParams = new URLSearchParams(window.location.search);
             const urlRoom = (urlParams.get('room') || '').trim().toUpperCase();
+            const urlRole = (urlParams.get('role') || '').trim().toLowerCase();
             const roomInput = document.getElementById('roomCodeInput');
-            if (roomInput && !roomInput.value) {
-                roomInput.value = urlRoom || 'LOV1';
+            if (roomInput) {
+                roomInput.value = urlRoom || roomInput.value || 'LOV1';
             }
 
             const bindClick = (id, fn) => {
@@ -1392,29 +1398,16 @@
             bindClick('selectTvBtn', () => joinRoom('tv'));
             bindClick('selectHostBtn', () => joinRoom('host'));
 
-            // Přechod zpět na 2. kolo
+            // Přechod zpět na 2. kolo s přenosem kódu místnosti i role
             document.querySelectorAll('[data-go-round2]').forEach(btn => {
                 btn.addEventListener('click', async (e) => {
                     e.preventDefault();
-                    const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}` : '';
-                    const target = `kolo2.html${codeParam}`;
-
-                    if (window.location.protocol !== 'blob:' && window.location.protocol !== 'about:') {
-                        try {
-                            const res = await fetch('kolo2.html', { method: 'HEAD' });
-                            if (res.ok) {
-                                window.location.href = target;
-                                return;
-                            }
-                        } catch (_) {
-                            if (window.location.protocol === 'file:') {
-                                window.location.href = target;
-                                return;
-                            }
-                        }
+                    const currentCode = (document.getElementById('roomCodeInput')?.value || roomCode || 'LOV1').trim().toUpperCase();
+                    if (currentRole === 'host' && roomCode) {
+                        await updateRound3State({ activeStage: 'round2' });
                     }
-
-                    showToast('V náhledu editoru klikněte nahoře na záložku „kolo2.html“ (na webu se přepne automaticky).');
+                    const roleParam = currentRole ? `&role=${encodeURIComponent(currentRole)}` : '';
+                    window.location.href = `kolo2.html?room=${encodeURIComponent(currentCode)}${roleParam}`;
                 });
             });
 
@@ -1673,6 +1666,10 @@
             });
 
             initFirebase();
+
+            if (urlRoom && (urlRole === 'tv' || urlRole === 'host')) {
+                joinRoom(urlRole);
+            }
         }
 
         if (document.readyState === 'loading') {
