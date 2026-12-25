@@ -1279,9 +1279,11 @@
 
         // ==================== OVLÁDACÍ UDÁLOSTI ====================
         function initAppBindings() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const urlRoom = (urlParams.get('room') || '').trim().toUpperCase();
             const roomInput = document.getElementById('roomCodeInput');
             if (roomInput && !roomInput.value) {
-                roomInput.value = 'LOV1';
+                roomInput.value = urlRoom || 'LOV1';
             }
 
             const bindClick = (id, handler) => {
