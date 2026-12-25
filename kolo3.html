@@ -1,1 +1,1676 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Na Lovu – 3. kolo (Finálová štvanice)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #030917;
+            background-image:
+                radial-gradient(circle at 50% 0%, rgba(14, 165, 233, 0.18) 0%, transparent 55%),
+                linear-gradient(to right, rgba(30, 41, 59, 0.25) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(30, 41, 59, 0.25) 1px, transparent 1px);
+            background-size: 100% 100%, 48px 48px, 48px 48px;
+            color: #f8fafc;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .font-mono-timer {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+        .chase-panel {
+            background: linear-gradient(180deg, rgba(15, 23, 42, 0.92) 0%, rgba(6, 13, 28, 0.96) 100%);
+            border: 1px solid rgba(56, 189, 248, 0.22);
+            box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.75);
+        }
+        .chase-panel-active {
+            border-color: rgba(34, 211, 238, 0.75);
+            box-shadow: 0 0 40px -10px rgba(6, 182, 212, 0.35), 0 20px 50px -15px rgba(0, 0, 0, 0.75);
+        }
+        .chase-panel-hunter {
+            border-color: rgba(244, 63, 94, 0.85);
+            box-shadow: 0 0 45px -8px rgba(244, 63, 94, 0.45), 0 20px 50px -15px rgba(0, 0, 0, 0.75);
+        }
+        .chase-chevron-badge {
+            clip-path: polygon(10px 0%, calc(100% - 10px) 0%, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0% 50%);
+        }
+        .track-cell {
+            transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        @keyframes pulseStopTime {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.65); }
+            50% { box-shadow: 0 0 28px 4px rgba(251, 191, 36, 0.9); }
+        }
+        .stop-time-glow {
+            animation: pulseStopTime 1.2s infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden">
 
+    <!-- ==================== 1. ÚVODNÍ OBRAZOVKA: VÝBĚR ROLE ==================== -->
+    <div id="setupScreen" class="flex-1 flex items-center justify-center p-4 sm:p-6">
+        <div class="w-full max-w-md chase-panel rounded-2xl p-6 sm:p-8">
+            <div class="text-center mb-6">
+                <div class="inline-block chase-chevron-badge bg-amber-500/15 border border-amber-400/40 px-6 py-1.5 mb-3">
+                    <span class="text-xs font-black tracking-[0.25em] text-amber-300 uppercase">NA LOVU • VELKÉ FINÁLE</span>
+                </div>
+                <h1 class="text-3xl sm:text-4xl font-black tracking-tight text-white">
+                    FINÁLOVÁ ŠTVANICE
+                </h1>
+                <p class="text-slate-400 text-sm mt-1.5">
+                    Souboj obou týmů proti Lovci • Propojeno s 1. a 2. kolem
+                </p>
+            </div>
+
+            <!-- Kód místnosti -->
+            <div class="mb-5">
+                <label for="roomCodeInput" class="block text-[11px] font-bold uppercase tracking-widest text-slate-400 mb-2">
+                    Stejný kód místnosti jako v 1. a 2. kole
+                </label>
+                <div class="flex gap-2">
+                    <input 
+                        id="roomCodeInput" 
+                        type="text" 
+                        maxlength="6" 
+                        placeholder="LOV1"
+                        class="flex-1 bg-slate-950/90 border border-slate-700 focus:border-cyan-400 rounded-xl px-4 py-3 text-center font-mono-timer text-2xl font-extrabold tracking-[0.25em] text-cyan-300 uppercase outline-none transition"
+                    >
+                    <button 
+                        type="button"
+                        data-go-round2
+                        class="px-3.5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold flex items-center justify-center transition cursor-pointer"
+                    >
+                        ← 2. kolo
+                    </button>
+                </div>
+            </div>
+
+            <!-- Výběr role -->
+            <div class="space-y-3">
+                <button 
+                    id="selectTvBtn" 
+                    type="button"
+                    class="w-full py-4 px-5 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:scale-98 text-slate-950 font-black text-base tracking-wide shadow-lg shadow-cyan-500/20 transition flex items-center justify-between"
+                >
+                    <span class="flex items-center gap-3">
+                        <span class="text-xl">📺</span>
+                        <span>VELKÁ OBRAZOVKA (TV)</span>
+                    </span>
+                    <span class="text-xs font-extrabold uppercase bg-slate-950/15 px-2.5 py-1 rounded-lg">Finálová dráha</span>
+                </button>
+
+                <button 
+                    id="selectHostBtn" 
+                    type="button"
+                    class="w-full py-4 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-98 border border-cyan-500/35 text-white font-bold text-base tracking-wide transition flex items-center justify-between"
+                >
+                    <span class="flex items-center gap-3">
+                        <span class="text-xl">📱</span>
+                        <span>OVLÁDACÍ PANEL (MOBIL)</span>
+                    </span>
+                    <span class="text-xs font-semibold text-cyan-300 bg-cyan-950/80 border border-cyan-500/30 px-2.5 py-1 rounded-lg">Moderátor</span>
+                </button>
+            </div>
+
+            <div class="mt-6 pt-4 border-t border-slate-800/80 text-center">
+                <p id="authStatusText" class="text-xs text-slate-400 flex items-center justify-center gap-2">
+                    <span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                    Připojování k Firebase databázi...
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 2. VELKÁ OBRAZOVKA (TV / PROJEKTOR) ==================== -->
+    <div id="tvScreen" class="hidden flex-1 flex flex-col justify-between p-4 sm:p-7 relative">
+        
+        <!-- Horní lišta TV -->
+        <header class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="chase-chevron-badge bg-amber-400 text-slate-950 px-5 py-1.5 font-black text-xs sm:text-sm tracking-[0.2em] uppercase">
+                    NA LOVU
+                </div>
+                <span class="text-slate-300 font-bold text-xs sm:text-sm tracking-widest uppercase hidden sm:inline">
+                    3. KOLO • FINÁLOVÁ ŠTVANICE
+                </span>
+                <span class="inline-flex items-center gap-1.5 text-xs text-slate-400 bg-slate-950/80 border border-slate-800 px-2.5 py-1 rounded-lg font-mono-timer">
+                    <span id="tvConnectionDot" class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <span id="tvRoomBadge">----</span>
+                </span>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button 
+                    type="button"
+                    data-go-round2
+                    class="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition cursor-pointer"
+                >
+                    ← 2. kolo
+                </button>
+                <button 
+                    id="tvAudioToggleBtn" 
+                    type="button"
+                    class="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/40 text-cyan-200 text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                    <span id="tvAudioIcon">🔇</span>
+                    <span id="tvAudioLabel">Zapnout zvuk</span>
+                </button>
+                <button 
+                    id="tvFullscreenBtn" 
+                    type="button"
+                    class="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
+                >
+                    ⛶
+                </button>
+                <button 
+                    id="tvExitBtn" 
+                    type="button"
+                    class="px-2.5 py-1.5 rounded-lg bg-slate-900/70 hover:bg-rose-950 border border-slate-800 text-slate-400 text-xs transition"
+                    title="Zpět na výběr role"
+                >
+                    ✕
+                </button>
+            </div>
+        </header>
+
+        <!-- Střední hlavní část TV -->
+        <main class="my-auto py-3 max-w-7xl w-full mx-auto space-y-5">
+            
+            <!-- Horní dvojice: Stav právě probíhající jízdy + Časomíra -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                
+                <!-- Levý blok (7/12): Aktuální tým / Lovec + Bank o který se hraje -->
+                <div id="tvRunInfoBox" class="lg:col-span-7 chase-panel rounded-2xl p-6 sm:p-7 flex flex-col justify-between">
+                    <div class="flex items-center justify-between gap-2">
+                        <span id="tvPhaseBadge" class="inline-block chase-chevron-badge bg-cyan-500/20 border border-cyan-400/40 px-4 py-1 text-xs font-black tracking-[0.2em] text-cyan-300 uppercase">
+                            ÚNIK TÝMU 1
+                        </span>
+                        <span id="tvRunRuleHint" class="text-xs font-bold text-slate-400">
+                            Správná odpověď = +1 krok
+                        </span>
+                    </div>
+
+                    <div class="my-4">
+                        <h2 id="tvActiveRunnerTitle" class="text-3xl sm:text-5xl font-black text-white tracking-tight">
+                            Tým 1
+                        </h2>
+                        <div class="flex flex-wrap items-center gap-4 mt-2.5">
+                            <div class="text-sm sm:text-base font-bold text-slate-300">
+                                Bank ve hře: <strong id="tvActiveBankMoney" class="text-amber-300 text-xl sm:text-2xl font-black">0 Kč</strong>
+                            </div>
+                            <div class="text-xs sm:text-sm text-slate-400" id="tvActiveStartBonus">
+                                Náskok ze 2. kola: 0 kroků
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Banner STOP ČASU (rozsvítí se, když Lovec zaváhá a týmy ho mohou vrátit zpět) -->
+                    <div id="tvStopTimeBanner" class="hidden rounded-xl bg-amber-400 text-slate-950 px-4 py-2.5 font-black text-center text-sm sm:text-base tracking-wider uppercase stop-time-glow">
+                        ⏸ ČAS ZASTAVEN • ŠANCE TÝMU VRÁTIT LOVCE O 1 KROK ZPĚT!
+                    </div>
+                </div>
+
+                <!-- Pravý blok (5/12): Časomíra finálové štvanice -->
+                <div id="tvTimerBox" class="lg:col-span-5 chase-panel rounded-2xl p-6 sm:p-7 flex flex-col items-center justify-between">
+                    <div class="w-full flex items-center justify-between text-xs uppercase tracking-[0.2em] font-bold">
+                        <span class="text-cyan-400">FINÁLOVÝ ČAS</span>
+                        <span id="tvTimerStatus" class="text-slate-400">PŘIPRAVENO</span>
+                    </div>
+
+                    <div id="tvTimerDisplay" class="font-mono-timer text-6xl sm:text-7xl lg:text-8xl font-black text-white leading-none my-3 tracking-tight">
+                        02:00
+                    </div>
+
+                    <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                        <div id="tvTimerProgressBar" class="h-full bg-cyan-400 transition-all duration-150" style="width: 100%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Střední velký panel: FINÁLOVÁ DRÁHA (vizuální kroky + pozice Lovce) -->
+            <div class="chase-panel rounded-2xl p-5 sm:p-6">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-3">
+                        <span class="text-xs font-black uppercase tracking-[0.2em] text-slate-300">
+                            FINÁLOVÁ DRÁHA ŠTVANICE
+                        </span>
+                        <span id="tvTrackScoreSummary" class="px-3 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-xs font-extrabold text-cyan-300">
+                            Náskok týmu: 0 kroků • Lovec: 0 kroků
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-4 text-xs font-bold">
+                        <span class="text-rose-400 flex items-center gap-1.5">
+                            <span class="w-3 h-3 rounded-sm bg-rose-600 inline-block"></span> Lovec
+                        </span>
+                        <span class="text-cyan-300 flex items-center gap-1.5">
+                            <span class="w-3 h-3 rounded-sm bg-cyan-500 inline-block"></span> Kroky týmu
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Pole finálové dráhy -->
+                <div id="tvChaseTrackGrid" class="grid grid-cols-10 sm:grid-cols-12 md:grid-cols-15 lg:grid-cols-20 gap-1.5">
+                    <!-- Dynamicky generované kroky 1 až maxSteps -->
+                </div>
+            </div>
+
+            <!-- Spodní srovnání obou týmů (kdo vede / kdo unikl Lovci) -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Karta Tým 1 -->
+                <div id="tvCompareTeam1Card" class="rounded-2xl bg-slate-950/90 border border-cyan-500/30 p-4 sm:p-5 flex items-center justify-between gap-4">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-black uppercase tracking-wider text-cyan-400" id="tvCompT1Name">Tým 1</span>
+                            <span id="tvCompT1StatusBadge" class="px-2 py-0.5 rounded text-[10px] font-black bg-slate-800 text-slate-300">ČEKÁ</span>
+                        </div>
+                        <div class="text-2xl sm:text-3xl font-black text-white mt-1" id="tvCompT1Money">0 Kč</div>
+                        <div class="text-xs text-slate-400 mt-0.5" id="tvCompT1Detail">Náskok: 0 • Nahrané kroky: 0</div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[10px] font-bold uppercase text-slate-400">Celkem kroků</div>
+                        <div class="font-mono-timer text-3xl sm:text-4xl font-black text-cyan-300" id="tvCompT1Steps">0</div>
+                    </div>
+                </div>
+
+                <!-- Karta Tým 2 -->
+                <div id="tvCompareTeam2Card" class="rounded-2xl bg-slate-950/90 border border-sky-500/30 p-4 sm:p-5 flex items-center justify-between gap-4">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-black uppercase tracking-wider text-sky-400" id="tvCompT2Name">Tým 2</span>
+                            <span id="tvCompT2StatusBadge" class="px-2 py-0.5 rounded text-[10px] font-black bg-slate-800 text-slate-300">ČEKÁ</span>
+                        </div>
+                        <div class="text-2xl sm:text-3xl font-black text-white mt-1" id="tvCompT2Money">0 Kč</div>
+                        <div class="text-xs text-slate-400 mt-0.5" id="tvCompT2Detail">Náskok: 0 • Nahrané kroky: 0</div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[10px] font-bold uppercase text-slate-400">Celkem kroků</div>
+                        <div class="font-mono-timer text-3xl sm:text-4xl font-black text-sky-300" id="tvCompT2Steps">0</div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- ==================== 3. OVLÁDACÍ PANEL (MOBIL MODERÁTORA) ==================== -->
+    <div id="hostScreen" class="hidden flex-1 flex flex-col max-w-lg mx-auto w-full p-3 sm:p-5 pb-12">
+        
+        <!-- Horní lišta moderátora -->
+        <header class="flex items-center justify-between chase-panel rounded-2xl px-4 py-3 mb-3">
+            <div>
+                <div class="text-[11px] font-black uppercase tracking-[0.2em] text-amber-400">
+                    3. KOLO • FINÁLOVÁ ŠTVANICE
+                </div>
+                <div class="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
+                    <span>Místnost: <strong id="hostRoomBadge" class="font-mono-timer text-white">----</strong></span>
+                    <span id="hostSyncBadge" class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400">
+                        <span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span>
+                        Online • Firebase
+                    </span>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button 
+                    type="button"
+                    data-go-round2
+                    class="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 cursor-pointer"
+                >
+                    ← 2. kolo
+                </button>
+                <button 
+                    id="hostSettingsToggleBtn" 
+                    type="button"
+                    class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/40 text-xs font-bold text-cyan-200"
+                >
+                    ⚙️ Parametry
+                </button>
+                <button 
+                    id="hostExitBtn" 
+                    type="button"
+                    class="px-2.5 py-2 rounded-xl bg-slate-900/70 hover:bg-rose-950 border border-slate-800 text-xs text-slate-400"
+                >
+                    ✕
+                </button>
+            </div>
+        </header>
+
+        <!-- Rozbalovací nastavení parametrů finále (délka času, přenos banků ze 2. kola, ruční úprava náskoku) -->
+        <section id="hostSettingsPanel" class="hidden chase-panel rounded-2xl p-4 mb-3 space-y-3.5">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                <h2 class="text-xs font-black uppercase tracking-widest text-amber-300">Parametry Finálové štvanice</h2>
+                <button id="syncFromRound2Btn" type="button" class="text-[11px] font-bold text-cyan-300 hover:underline">
+                    ↻ Načíst banky ze 2. kola
+                </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-400 mb-1">Délka finálové jízdy</label>
+                    <select id="finalDurationSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-bold text-white outline-none">
+                        <option value="60">60 sekund (1 min)</option>
+                        <option value="90">90 sekund (1,5 min)</option>
+                        <option value="120" selected>120 sekund (2 min)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-bold text-slate-400 mb-1">Rychlost Lovce / odpověď</label>
+                    <select id="hunterStepValueSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-bold text-rose-300 outline-none">
+                        <option value="1">+1 krok (klasika 1v1)</option>
+                        <option value="2" selected>+2 kroky (deskovka)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Úprava banku a startovního náskoku obou týmů -->
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <div class="rounded-xl bg-slate-950/80 border border-cyan-500/25 p-2.5 space-y-1.5">
+                    <div class="text-xs font-black text-cyan-300 truncate" id="cfgT1Title">Tým 1</div>
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-slate-400">Náskok:</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" data-adj-bonus="1:-1" class="w-6 h-6 rounded bg-slate-900 border border-slate-700 font-bold">-</button>
+                            <span id="cfgT1Bonus" class="font-mono-timer font-bold text-white">0</span>
+                            <button type="button" data-adj-bonus="1:1" class="w-6 h-6 rounded bg-slate-900 border border-slate-700 font-bold">+</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-slate-400">Žetony:</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" data-adj-tokens="1:-1" class="w-6 h-6 rounded bg-slate-900 border border-slate-700 font-bold">-</button>
+                            <span id="cfgT1Tokens" class="font-mono-timer font-bold text-amber-300">0</span>
+                            <button type="button" data-adj-tokens="1:1" class="w-6 h-6 rounded bg-slate-900 border border-slate-700 font-bold">+</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="rounded-xl bg-slate-950/80 border border-sky-500/25 p-2.5 space-y-1.5">
+                    <div class="text-xs font-black text-sky-300 truncate" id="cfgT2Title">Tým 2</div>
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-slate-400">Náskok:</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" data-adj-bonus="2:-1" class="w-6 h-6 rounded bg-slate-900 border border-slate-700 font-bold">-</button>
+                            <span id="cfgT2Bonus" class="font-mono-timer font-bold text-white">0</span>
+                            <button type="button" data-adj-bonus="2:1" class="w-6 h-6 rounded bg-slate-900 border border-slate-700 font-bold">+</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="text-slate-400">Žetony:</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" data-adj-tokens="2:-1" class="w-6 h-6 rounded bg-slate-900 border border-slate-700 font-bold">-</button>
+                            <span id="cfgT2Tokens" class="font-mono-timer font-bold text-amber-300">0</span>
+                            <button type="button" data-adj-tokens="2:1" class="w-6 h-6 rounded bg-slate-900 border border-slate-700 font-bold">+</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <button id="resetFinalAllBtn" type="button" class="w-full py-2 rounded-xl bg-rose-950 hover:bg-rose-900 border border-rose-800 text-rose-200 font-bold text-xs">
+                ↺ Vynulovat kroky obou finálových jízd
+            </button>
+        </section>
+
+        <!-- 1. Výběr jízdy (Tým 1 vs Tým 2) a role na řadě (Tým utíká vs Lovec stíhá) -->
+        <section class="chase-panel rounded-2xl p-3.5 mb-3 space-y-2.5">
+            <div class="grid grid-cols-2 gap-2">
+                <button id="hostSelectTeam1RunBtn" type="button" class="py-2.5 px-3 rounded-xl border text-left transition">
+                    <div class="text-[10px] font-black uppercase text-cyan-300">1. FINÁLOVÁ JÍZDA</div>
+                    <div id="hostT1BtnTitle" class="text-xs font-extrabold text-white truncate">Tým 1</div>
+                    <div id="hostT1BtnMeta" class="text-[10px] text-slate-400 mt-0.5">0 kroků • 0 Kč</div>
+                </button>
+                <button id="hostSelectTeam2RunBtn" type="button" class="py-2.5 px-3 rounded-xl border text-left transition">
+                    <div class="text-[10px] font-black uppercase text-sky-300">2. FINÁLOVÁ JÍZDA</div>
+                    <div id="hostT2BtnTitle" class="text-xs font-extrabold text-white truncate">Tým 2</div>
+                    <div id="hostT2BtnMeta" class="text-[10px] text-slate-400 mt-0.5">0 kroků • 0 Kč</div>
+                </button>
+            </div>
+
+            <!-- Přepínač fáze: Tým staví náskok VS Lovec stíhá -->
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <button id="hostPhaseTeamBtn" type="button" class="py-2.5 px-3 rounded-xl border text-xs font-black uppercase tracking-wider transition">
+                    🏃 Fáze A: Tým utíká
+                </button>
+                <button id="hostPhaseHunterBtn" type="button" class="py-2.5 px-3 rounded-xl border text-xs font-black uppercase tracking-wider transition">
+                    🔥 Fáze B: Lovec stíhá
+                </button>
+            </div>
+        </section>
+
+        <!-- 2. Časomíra finálové jízdy -->
+        <section class="chase-panel rounded-2xl p-3.5 mb-3">
+            <div class="flex items-center justify-between mb-3">
+                <div>
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Čas na TV</div>
+                    <div id="hostTimerDisplay" class="font-mono-timer text-4xl font-black text-white leading-none mt-0.5">
+                        02:00
+                    </div>
+                </div>
+                <div class="text-right">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-cyan-400" id="hostStatusTrackTitle">Stav dráhy</div>
+                    <div id="hostTrackNumbers" class="text-lg font-black text-white leading-tight mt-0.5">
+                        Tým: 0 • Lovec: 0
+                    </div>
+                    <div id="hostOutcomeBadge" class="text-[11px] font-bold text-slate-400 mt-0.5">
+                        Probíhá
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+                <button 
+                    id="hostStartPauseBtn" 
+                    type="button"
+                    class="col-span-2 py-3.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 active:scale-98 text-slate-950 font-black text-base uppercase tracking-wider transition"
+                >
+                    ▶ START ČASU
+                </button>
+                <button 
+                    id="hostResetTimerBtn" 
+                    type="button"
+                    class="py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-98 border border-slate-700 text-slate-300 font-bold text-xs uppercase tracking-wider transition"
+                >
+                    ↺ RESET
+                </button>
+            </div>
+        </section>
+
+        <!-- 3. Hlavní akční tlačítka (dynamicky podle toho, zda hraje Tým nebo Lovec) -->
+        <section id="hostTeamControlsBox" class="flex-1 flex flex-col gap-3">
+            <button 
+                id="hostTeamCorrectBtn" 
+                type="button"
+                class="w-full py-7 sm:py-8 rounded-2xl bg-cyan-500 hover:bg-cyan-400 active:scale-98 text-slate-950 transition flex flex-col items-center justify-center shadow-lg"
+            >
+                <span class="text-2xl sm:text-3xl font-black tracking-tight">+1 KROK (SPRÁVNĚ)</span>
+                <span class="text-xs sm:text-sm font-bold text-slate-900/80 mt-0.5">
+                    Posune tým o 1 pole dál od Lovce
+                </span>
+            </button>
+
+            <div class="grid grid-cols-3 gap-2.5">
+                <button 
+                    id="hostTeamWrongBtn" 
+                    type="button"
+                    class="col-span-2 py-5 rounded-2xl bg-rose-600 hover:bg-rose-500 active:scale-98 text-white font-black text-base sm:text-lg tracking-wide transition"
+                >
+                    ✖ ŠPATNĚ / DALŠÍ
+                </button>
+                <button 
+                    id="hostTeamMinusStepBtn" 
+                    type="button"
+                    class="py-5 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-98 border border-slate-700 text-slate-300 font-extrabold text-sm flex flex-col items-center justify-center transition"
+                >
+                    <span>-1 KROK</span>
+                    <span class="text-[10px] font-normal text-slate-400">Oprava</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- Ovládání pro fázi LOVEC STÍHÁ (včetně zastavení času a vrácení Lovce zpět!) -->
+        <section id="hostHunterControlsBox" class="hidden flex-1 flex flex-col gap-2.5">
+            <button 
+                id="hostHunterCorrectBtn" 
+                type="button"
+                class="w-full py-6 sm:py-7 rounded-2xl bg-rose-600 hover:bg-rose-500 active:scale-98 text-white transition flex flex-col items-center justify-center shadow-lg"
+            >
+                <span id="hostHunterHitTitle" class="text-2xl sm:text-3xl font-black tracking-tight">🔥 LOVEC SPRÁVNĚ (+2)</span>
+                <span class="text-xs font-bold text-rose-100/90 mt-0.5">
+                    Posune Lovce blíž k týmu
+                </span>
+            </button>
+
+            <!-- Tlačítko STOP ČASU při zaváhání Lovce -->
+            <button 
+                id="hostHunterStopTimeBtn" 
+                type="button"
+                class="w-full py-4 rounded-2xl bg-amber-400 hover:bg-amber-300 active:scale-98 text-slate-950 font-black text-base tracking-wide transition"
+            >
+                ⏸ LOVEC ZAVÁHAL • STOP ČASU!
+            </button>
+
+            <div class="grid grid-cols-2 gap-2.5">
+                <button 
+                    id="hostPushHunterBackBtn" 
+                    type="button"
+                    class="py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 active:scale-98 text-white font-black text-sm leading-tight transition"
+                >
+                    🛡 TÝM VRÁTIL LOVCE (-1)
+                </button>
+                <button 
+                    id="hostHunterMinusStepBtn" 
+                    type="button"
+                    class="py-4 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-98 border border-slate-700 text-slate-300 font-extrabold text-xs transition"
+                >
+                    Oprava Lovce (-1 krok)
+                </button>
+            </div>
+        </section>
+
+        <!-- Vyhlášení výsledku finále -->
+        <section class="mt-3 chase-panel rounded-2xl p-3.5 flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-slate-400">Závěrečné fanfáry na TV:</span>
+            <button id="playFinaleFanfareBtn" type="button" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs uppercase tracking-wider">
+                🏆 Přehrát fanfáry vítězů
+            </button>
+        </section>
+    </div>
+
+    <!-- Notifikační toast -->
+    <div id="toastBanner" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 hidden px-5 py-3 rounded-xl bg-slate-950 border border-cyan-400/60 text-cyan-200 text-sm font-bold shadow-2xl transition-all">
+        Zpráva
+    </div>
+
+    <!-- ==================== FIREBASE REALTIME DATABASE & LOGIKA 3. KOLA ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getDatabase, ref, set, update, onValue, get } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCMySi7Cj1mzRz_I41R7HFVcxbDcelWurM",
+            authDomain: "nalovu-4f204.firebaseapp.com",
+            databaseURL: "https://nalovu-4f204-default-rtdb.europe-west1.firebasedatabase.app",
+            projectId: "nalovu-4f204",
+            storageBucket: "nalovu-4f204.firebasestorage.app",
+            messagingSenderId: "941523851753",
+            appId: "1:941523851753:web:7cd037c905ba4679c85378",
+            measurementId: "G-1VFP2FHDMK"
+        };
+
+        let app = null;
+        let db = null;
+        let firebaseOnline = false;
+        let unsubscribeRound3 = null;
+
+        let currentRole = null; // 'tv' | 'host'
+        let roomCode = '';
+        let tvTimerInterval = null;
+        let hostTimerInterval = null;
+        let lastDisplayedSeconds = null;
+        let lastUrgentHalfTick = null;
+
+        let metaData = {
+            team1Name: 'Tým 1',
+            team2Name: 'Tým 2',
+            tokenValue: 5000
+        };
+
+        function createDefaultRound3State() {
+            return {
+                activeRunTeam: 1,       // 1 = finále Týmu 1, 2 = finále Týmu 2
+                phase: 'team',          // 'team' (tým staví náskok) | 'hunter' (lovec stíhá)
+                finalDuration: 120,     // 120 s (2 minuty)
+                hunterStepValue: 2,     // v deskovce +2 kroky za správnou odpověď Lovce
+                stopTimeBanner: false,
+                team1: {
+                    bonusSteps: 0,      // startovní náskok (počet úspěšných duelů ze 2. kola)
+                    answeredSteps: 0,   // kroky získané ve finále
+                    hunterSteps: 0,     // kroky Lovce při stíhání Týmu 1
+                    bankTokens: 0,      // finálový bank žetonů ze 2. kola
+                    status: 'playing'   // 'playing' | 'escaped' | 'caught'
+                },
+                team2: {
+                    bonusSteps: 0,
+                    answeredSteps: 0,
+                    hunterSteps: 0,
+                    bankTokens: 0,
+                    status: 'playing'
+                },
+                timerRunning: false,
+                timerEndTimestamp: null,
+                timerRemainingSeconds: 120,
+                lastSoundEvent: null,
+                updatedAt: Date.now()
+            };
+        }
+
+        let gameState = createDefaultRound3State();
+
+        // ==================== HLASITÝ ZVUKOVÝ ENGINE ====================
+        class TvSoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.masterGain = null;
+                this.compressor = null;
+                this.enabled = false;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioContext();
+
+                    this.compressor = this.ctx.createDynamicsCompressor();
+                    this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+                    this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+                    this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+                    this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+                    this.compressor.release.setValueAtTime(0.18, this.ctx.currentTime);
+
+                    this.masterGain = this.ctx.createGain();
+                    this.masterGain.gain.setValueAtTime(1.65, this.ctx.currentTime);
+
+                    this.compressor.connect(this.masterGain);
+                    this.masterGain.connect(this.ctx.destination);
+                }
+                if (this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+                this.enabled = true;
+                this.updateUiBadge();
+            }
+
+            toggle() {
+                if (!this.enabled) {
+                    this.init();
+                    this.playTone(587.33, 0.14, 'triangle', 0.75, 0);
+                    this.playTone(880.00, 0.22, 'sine', 0.85, 0.08);
+                } else {
+                    this.enabled = false;
+                    this.updateUiBadge();
+                }
+            }
+
+            updateUiBadge() {
+                const icon = document.getElementById('tvAudioIcon');
+                const label = document.getElementById('tvAudioLabel');
+                const btn = document.getElementById('tvAudioToggleBtn');
+                if (!icon || !label || !btn) return;
+
+                if (this.enabled) {
+                    icon.textContent = '🔊';
+                    label.textContent = 'Zvuk zapnut';
+                    btn.className = 'px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 text-xs font-bold flex items-center gap-1.5 transition';
+                } else {
+                    icon.textContent = '🔇';
+                    label.textContent = 'Zapnout zvuk';
+                    btn.className = 'px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-cyan-500/40 text-cyan-200 text-xs font-bold flex items-center gap-1.5 transition';
+                }
+            }
+
+            playTone(freq, duration, type = 'sine', volume = 0.85, delay = 0) {
+                if (!this.enabled || !this.ctx || !this.compressor) return;
+                const startTime = this.ctx.currentTime + delay;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, startTime);
+
+                gain.gain.setValueAtTime(0.001, startTime);
+                gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.012);
+                gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+                osc.connect(gain);
+                gain.connect(this.compressor);
+
+                osc.start(startTime);
+                osc.stop(startTime + duration + 0.03);
+            }
+
+            playStartRound() {
+                this.playTone(130.81, 0.65, 'sawtooth', 0.72, 0);
+                this.playTone(196.00, 0.65, 'triangle', 0.82, 0.04);
+                this.playTone(261.63, 0.75, 'triangle', 0.90, 0.08);
+                this.playTone(523.25, 0.55, 'sine', 0.75, 0.12);
+            }
+
+            playTeamStep() {
+                this.playTone(659.25, 0.15, 'triangle', 0.88, 0);
+                this.playTone(987.77, 0.28, 'sine', 0.95, 0.06);
+            }
+
+            playHunterStep() {
+                this.playTone(220.00, 0.16, 'sawtooth', 0.85, 0);
+                this.playTone(293.66, 0.22, 'triangle', 0.92, 0.06);
+            }
+
+            playPushBack() {
+                this.playTone(880.00, 0.15, 'triangle', 0.88, 0);
+                this.playTone(659.25, 0.22, 'sine', 0.85, 0.07);
+            }
+
+            playStopTime() {
+                this.playTone(440.00, 0.18, 'square', 0.75, 0);
+                this.playTone(349.23, 0.26, 'triangle', 0.82, 0.08);
+            }
+
+            playWrong() {
+                this.playTone(155.56, 0.22, 'sawtooth', 0.78, 0);
+                this.playTone(130.81, 0.30, 'sawtooth', 0.82, 0.08);
+            }
+
+            playTick(urgent = false, isHalfBeat = false) {
+                if (urgent) {
+                    const pitch = isHalfBeat ? 880.00 : 1174.66;
+                    this.playTone(pitch, 0.08, 'triangle', isHalfBeat ? 0.68 : 0.88, 0);
+                } else {
+                    this.playTone(783.99, 0.05, 'triangle', 0.52, 0);
+                }
+            }
+
+            playCaughtLose() {
+                this.playTone(164.81, 0.35, 'sawtooth', 0.92, 0);
+                this.playTone(130.81, 0.45, 'sawtooth', 0.95, 0.22);
+                this.playTone(98.00, 0.85, 'triangle', 1.0, 0.45);
+            }
+
+            playFanfare() {
+                this.playTone(523.25, 0.2, 'triangle', 0.92, 0);
+                this.playTone(659.25, 0.2, 'triangle', 0.92, 0.14);
+                this.playTone(783.99, 0.22, 'triangle', 0.95, 0.28);
+                this.playTone(1046.50, 0.75, 'sine', 1.0, 0.42);
+            }
+        }
+
+        const soundEngine = new TvSoundEngine();
+
+        // ==================== POMOCNÉ FUNKCE ====================
+        function showToast(msg) {
+            const toast = document.getElementById('toastBanner');
+            if (!toast) return;
+            toast.textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(toast._timeout);
+            toast._timeout = setTimeout(() => toast.classList.add('hidden'), 2600);
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function formatMoney(amount) {
+            return Number(amount || 0).toLocaleString('cs-CZ') + ' Kč';
+        }
+
+        function formatSeconds(sec) {
+            const s = Math.max(0, Math.ceil(sec));
+            const mins = Math.floor(s / 60);
+            const rem = s % 60;
+            return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+        }
+
+        function getCurrentRemainingSeconds(state) {
+            if (!state.timerRunning || !state.timerEndTimestamp) {
+                return state.timerRemainingSeconds ?? state.finalDuration;
+            }
+            const diffMs = state.timerEndTimestamp - Date.now();
+            return Math.max(0, diffMs / 1000);
+        }
+
+        function getRunObj(state, teamNum = state.activeRunTeam) {
+            return teamNum === 2 ? state.team2 : state.team1;
+        }
+
+        function getTotalTeamSteps(runObj) {
+            return (Number(runObj.bonusSteps) || 0) + (Number(runObj.answeredSteps) || 0);
+        }
+
+        function mergeRound3State(raw) {
+            const def = createDefaultRound3State();
+            if (!raw) return def;
+            return {
+                ...def,
+                ...raw,
+                activeRunTeam: raw.activeRunTeam === 2 ? 2 : 1,
+                phase: raw.phase === 'hunter' ? 'hunter' : 'team',
+                finalDuration: Number(raw.finalDuration) || 120,
+                hunterStepValue: Number(raw.hunterStepValue) || 2,
+                stopTimeBanner: Boolean(raw.stopTimeBanner),
+                team1: { ...def.team1, ...(raw.team1 || {}) },
+                team2: { ...def.team2, ...(raw.team2 || {}) }
+            };
+        }
+
+        // ==================== FIREBASE REALTIME DATABASE ====================
+        function initFirebase() {
+            const setAuthStatusHtml = (html) => {
+                const el = document.getElementById('authStatusText');
+                if (el) el.innerHTML = html;
+            };
+
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getDatabase(app);
+
+                onValue(ref(db, '.info/connected'), (snap) => {
+                    firebaseOnline = Boolean(snap.val());
+                    updateConnectionIndicators();
+                    if (firebaseOnline) {
+                        setAuthStatusHtml('<span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span> Online • Připojeno k Firebase (stejná databáze)');
+                    } else {
+                        setAuthStatusHtml('<span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Připojování k Firebase...');
+                    }
+                });
+            } catch (err) {
+                console.error('Firebase init error:', err);
+                setAuthStatusHtml('<span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span> Lokální režim prohlížeče');
+            }
+        }
+
+        function updateConnectionIndicators() {
+            const hostBadge = document.getElementById('hostSyncBadge');
+            const tvDot = document.getElementById('tvConnectionDot');
+            if (hostBadge) {
+                hostBadge.className = firebaseOnline
+                    ? 'inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400'
+                    : 'inline-flex items-center gap-1 text-[11px] font-bold text-amber-400';
+                hostBadge.innerHTML = firebaseOnline
+                    ? '<span class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span> Online • Firebase'
+                    : '<span class="inline-block w-2 h-2 rounded-full bg-amber-400"></span> Lokální záloha';
+            }
+            if (tvDot) {
+                tvDot.className = firebaseOnline
+                    ? 'inline-block w-2 h-2 rounded-full bg-emerald-400'
+                    : 'inline-block w-2 h-2 rounded-full bg-amber-400';
+            }
+        }
+
+        // Načte názvy týmů a kurz z 1. kola a výsledky duelů ze 2. kola
+        async function loadPreviousRoundsData(code) {
+            let r1 = null;
+            let r2 = null;
+
+            if (db) {
+                try {
+                    const [s1, s2] = await Promise.all([
+                        get(ref(db, `games/${code}/round1`)),
+                        get(ref(db, `games/${code}/round2`))
+                    ]);
+                    if (s1.exists()) r1 = s1.val();
+                    if (s2.exists()) r2 = s2.val();
+                } catch (_) {}
+            }
+
+            if (!r1) {
+                try {
+                    const raw1 = localStorage.getItem(`nalovu_round1_v2_${code}`);
+                    if (raw1) r1 = JSON.parse(raw1);
+                } catch (_) {}
+            }
+            if (!r2) {
+                try {
+                    const raw2 = localStorage.getItem(`nalovu_round2_${code}`);
+                    if (raw2) r2 = JSON.parse(raw2);
+                } catch (_) {}
+            }
+
+            if (r1) {
+                metaData.team1Name = r1.team1Name || 'Tým 1';
+                metaData.team2Name = r1.team2Name || 'Tým 2';
+                metaData.tokenValue = Number(r1.tokenValue) || 5000;
+            }
+
+            const summary = {
+                t1Bonus: 0,
+                t1Tokens: 0,
+                t2Bonus: 0,
+                t2Tokens: 0
+            };
+
+            if (r2 && r2.duels) {
+                const duelsArr = Array.isArray(r2.duels) ? r2.duels : Object.values(r2.duels);
+                duelsArr.forEach(d => {
+                    if (d && d.status === 'escaped') {
+                        if (Number(d.teamNum) === 1) {
+                            summary.t1Bonus += 1;
+                            summary.t1Tokens += Number(d.stakeTokens) || 0;
+                        } else if (Number(d.teamNum) === 2) {
+                            summary.t2Bonus += 1;
+                            summary.t2Tokens += Number(d.stakeTokens) || 0;
+                        }
+                    }
+                });
+            }
+
+            return summary;
+        }
+
+        function saveLocalRound3(code, state) {
+            try {
+                localStorage.setItem(`nalovu_round3_${code}`, JSON.stringify(state));
+            } catch (_) {}
+        }
+
+        function loadLocalRound3(code) {
+            try {
+                const raw = localStorage.getItem(`nalovu_round3_${code}`);
+                return raw ? JSON.parse(raw) : null;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function applyIncomingRound3(rawData, lastSoundRef) {
+            if (!rawData) return;
+            gameState = mergeRound3State(rawData);
+            saveLocalRound3(roomCode, gameState);
+
+            if (currentRole === 'tv' && gameState.lastSoundEvent && gameState.lastSoundEvent.id !== lastSoundRef.value) {
+                lastSoundRef.value = gameState.lastSoundEvent.id;
+                const t = gameState.lastSoundEvent.type;
+                if (t === 'start') soundEngine.playStartRound();
+                else if (t === 'teamStep') soundEngine.playTeamStep();
+                else if (t === 'hunterStep') soundEngine.playHunterStep();
+                else if (t === 'pushBack') soundEngine.playPushBack();
+                else if (t === 'stopTime') soundEngine.playStopTime();
+                else if (t === 'wrong') soundEngine.playWrong();
+                else if (t === 'caught') soundEngine.playCaughtLose();
+                else if (t === 'fanfare' || t === 'escaped') soundEngine.playFanfare();
+            }
+
+            renderUI();
+        }
+
+        async function joinRoom(role) {
+            const input = document.getElementById('roomCodeInput');
+            const code = (input?.value || '').trim().toUpperCase();
+            if (code.length < 2) {
+                showToast('Zadejte prosím kód místnosti (např. LOV1).');
+                input?.focus();
+                return;
+            }
+
+            roomCode = code;
+            currentRole = role;
+
+            if (role === 'tv') {
+                soundEngine.init();
+            }
+
+            const prevSummary = await loadPreviousRoundsData(roomCode);
+            const localR3 = loadLocalRound3(roomCode);
+
+            if (localR3) {
+                gameState = mergeRound3State(localR3);
+            } else {
+                const fresh = createDefaultRound3State();
+                fresh.team1.bonusSteps = prevSummary.t1Bonus;
+                fresh.team1.bankTokens = prevSummary.t1Tokens;
+                fresh.team2.bonusSteps = prevSummary.t2Bonus;
+                fresh.team2.bankTokens = prevSummary.t2Tokens;
+                gameState = fresh;
+            }
+
+            const lastSoundRef = { value: gameState.lastSoundEvent?.id || null };
+
+            if (db) {
+                const r3Ref = ref(db, `games/${roomCode}/round3`);
+                try {
+                    const snap = await get(r3Ref);
+                    if (!snap.exists()) {
+                        await set(r3Ref, gameState);
+                    } else {
+                        gameState = mergeRound3State(snap.val());
+                        lastSoundRef.value = gameState.lastSoundEvent?.id || null;
+                    }
+                } catch (err) {
+                    console.warn('Firebase round3 fallback:', err);
+                }
+
+                if (unsubscribeRound3) unsubscribeRound3();
+                unsubscribeRound3 = onValue(r3Ref, (snap) => {
+                    if (snap.exists()) {
+                        applyIncomingRound3(snap.val(), lastSoundRef);
+                    }
+                });
+            }
+
+            window.addEventListener('storage', (e) => {
+                if (e.key === `nalovu_round3_${roomCode}` && e.newValue) {
+                    applyIncomingRound3(JSON.parse(e.newValue), lastSoundRef);
+                }
+            });
+
+            document.getElementById('setupScreen')?.classList.add('hidden');
+            if (role === 'tv') {
+                document.getElementById('tvScreen')?.classList.remove('hidden');
+                document.getElementById('tvRoomBadge').textContent = roomCode;
+                startTvLoop();
+            } else {
+                document.getElementById('hostScreen')?.classList.remove('hidden');
+                document.getElementById('hostRoomBadge').textContent = roomCode;
+                startHostLoop();
+            }
+
+            updateConnectionIndicators();
+            renderUI();
+        }
+
+        async function updateRound3State(patch) {
+            if (!roomCode) return;
+            const next = {
+                ...patch,
+                updatedAt: Date.now()
+            };
+
+            gameState = mergeRound3State({
+                ...gameState,
+                ...next
+            });
+            saveLocalRound3(roomCode, gameState);
+            renderUI();
+
+            if (db) {
+                try {
+                    await update(ref(db, `games/${roomCode}/round3`), next);
+                } catch (err) {
+                    console.error('Chyba zápisu round3 do Firebase:', err);
+                }
+            }
+        }
+
+        // ==================== ČASOMÍRA FINÁLE ====================
+        function startTvLoop() {
+            clearInterval(tvTimerInterval);
+            lastDisplayedSeconds = Math.ceil(getCurrentRemainingSeconds(gameState));
+            lastUrgentHalfTick = null;
+
+            tvTimerInterval = setInterval(() => {
+                const rem = getCurrentRemainingSeconds(gameState);
+                const wholeSec = Math.ceil(rem);
+                const halfTickStep = Math.ceil(rem * 2);
+
+                updateTimerVisuals(rem);
+
+                if (gameState.timerRunning) {
+                    if (wholeSec <= 10 && wholeSec > 0) {
+                        if (halfTickStep !== lastUrgentHalfTick) {
+                            lastUrgentHalfTick = halfTickStep;
+                            lastDisplayedSeconds = wholeSec;
+                            soundEngine.playTick(true, halfTickStep % 2 === 1);
+                        }
+                    } else if (wholeSec !== lastDisplayedSeconds) {
+                        lastDisplayedSeconds = wholeSec;
+                        if (wholeSec > 0) {
+                            soundEngine.playTick(false, false);
+                        } else if (wholeSec === 0) {
+                            // Pokud vypršel čas při stíhání Lovce a tým má stále náskok -> Tým unikl!
+                            if (gameState.phase === 'hunter') {
+                                soundEngine.playFanfare();
+                            } else {
+                                soundEngine.playWrong();
+                            }
+                        }
+                    }
+                } else {
+                    lastDisplayedSeconds = wholeSec;
+                    lastUrgentHalfTick = null;
+                }
+            }, 80);
+        }
+
+        function startHostLoop() {
+            clearInterval(hostTimerInterval);
+            hostTimerInterval = setInterval(async () => {
+                const rem = getCurrentRemainingSeconds(gameState);
+                const hostTimerEl = document.getElementById('hostTimerDisplay');
+                if (hostTimerEl) hostTimerEl.textContent = formatSeconds(rem);
+
+                if (gameState.timerRunning && rem <= 0) {
+                    gameState.timerRunning = false;
+                    gameState.timerRemainingSeconds = 0;
+
+                    const teamKey = gameState.activeRunTeam === 2 ? 'team2' : 'team1';
+                    const run = getRunObj(gameState);
+                    const totalSteps = getTotalTeamSteps(run);
+
+                    // Pokud vypršel čas ve fázi Lovce a Lovec tým nedohnal -> Tým unikl!
+                    if (gameState.phase === 'hunter' && run.hunterSteps < totalSteps) {
+                        await updateRound3State({
+                            timerRunning: false,
+                            timerEndTimestamp: null,
+                            timerRemainingSeconds: 0,
+                            [teamKey]: { ...run, status: 'escaped' },
+                            lastSoundEvent: { id: crypto.randomUUID(), type: 'escaped' }
+                        });
+                        showToast('🏆 Čas vypršel! Tým unikl Lovci!');
+                    } else {
+                        await updateRound3State({
+                            timerRunning: false,
+                            timerEndTimestamp: null,
+                            timerRemainingSeconds: 0,
+                            lastSoundEvent: { id: crypto.randomUUID(), type: 'wrong' }
+                        });
+                    }
+                }
+            }, 150);
+        }
+
+        function updateTimerVisuals(remSeconds) {
+            const timerDisplay = document.getElementById('tvTimerDisplay');
+            const timerBox = document.getElementById('tvTimerBox');
+            const timerStatus = document.getElementById('tvTimerStatus');
+            const progressBar = document.getElementById('tvTimerProgressBar');
+            if (!timerDisplay || !timerBox || !timerStatus || !progressBar) return;
+
+            const whole = Math.ceil(remSeconds);
+            const totalDuration = Math.max(1, Number(gameState.finalDuration) || 120);
+            const pct = Math.max(0, Math.min(100, (remSeconds / totalDuration) * 100));
+            const isHunterPhase = gameState.phase === 'hunter';
+
+            timerDisplay.textContent = formatSeconds(remSeconds);
+            progressBar.style.width = `${pct}%`;
+
+            if (whole === 0) {
+                timerBox.className = 'lg:col-span-5 chase-panel chase-panel-hunter rounded-2xl p-6 sm:p-7 flex flex-col items-center justify-between';
+                timerDisplay.className = 'font-mono-timer text-6xl sm:text-7xl lg:text-8xl font-black text-rose-400 leading-none my-3 tracking-tight';
+                timerStatus.textContent = 'ČAS VYPRŠEL';
+                timerStatus.className = 'text-rose-300 font-black';
+                progressBar.className = 'h-full bg-rose-500';
+            } else if (gameState.timerRunning && isHunterPhase) {
+                timerBox.className = 'lg:col-span-5 chase-panel chase-panel-hunter rounded-2xl p-6 sm:p-7 flex flex-col items-center justify-between';
+                timerDisplay.className = 'font-mono-timer text-6xl sm:text-7xl lg:text-8xl font-black text-rose-300 leading-none my-3 tracking-tight';
+                timerStatus.textContent = 'LOVEC STÍHÁ';
+                timerStatus.className = 'text-rose-300 font-black';
+                progressBar.className = 'h-full bg-rose-500';
+            } else if (gameState.timerRunning) {
+                timerBox.className = 'lg:col-span-5 chase-panel chase-panel-active rounded-2xl p-6 sm:p-7 flex flex-col items-center justify-between';
+                timerDisplay.className = 'font-mono-timer text-6xl sm:text-7xl lg:text-8xl font-black text-white leading-none my-3 tracking-tight';
+                timerStatus.textContent = 'ČAS BĚŽÍ';
+                timerStatus.className = 'text-cyan-300 font-extrabold';
+                progressBar.className = 'h-full bg-cyan-400';
+            } else {
+                timerBox.className = 'lg:col-span-5 chase-panel rounded-2xl p-6 sm:p-7 flex flex-col items-center justify-between';
+                timerDisplay.className = 'font-mono-timer text-6xl sm:text-7xl lg:text-8xl font-black text-white leading-none my-3 tracking-tight';
+                timerStatus.textContent = remSeconds < totalDuration ? 'ZASTAVENO' : 'PŘIPRAVENO';
+                timerStatus.className = 'text-slate-400 font-bold';
+                progressBar.className = 'h-full bg-cyan-500/70';
+            }
+        }
+
+        // ==================== VYKRESLENÍ UI ====================
+        function renderUI() {
+            const activeTeamNum = gameState.activeRunTeam;
+            const run = getRunObj(gameState, activeTeamNum);
+            const activeTeamName = activeTeamNum === 2 ? metaData.team2Name : metaData.team1Name;
+            const rate = metaData.tokenValue;
+            const totalSteps = getTotalTeamSteps(run);
+            const isHunterPhase = gameState.phase === 'hunter';
+
+            const t1Total = getTotalTeamSteps(gameState.team1);
+            const t2Total = getTotalTeamSteps(gameState.team2);
+
+            if (currentRole === 'tv') {
+                const runInfoBox = document.getElementById('tvRunInfoBox');
+                const phaseBadge = document.getElementById('tvPhaseBadge');
+                const ruleHint = document.getElementById('tvRunRuleHint');
+
+                if (isHunterPhase) {
+                    runInfoBox.className = 'lg:col-span-7 chase-panel chase-panel-hunter rounded-2xl p-6 sm:p-7 flex flex-col justify-between';
+                    phaseBadge.textContent = `LOVEC STÍHÁ • ${activeTeamName}`;
+                    phaseBadge.className = 'inline-block chase-chevron-badge bg-rose-500/20 border border-rose-400/50 px-4 py-1 text-xs font-black tracking-[0.2em] text-rose-300 uppercase';
+                    ruleHint.textContent = `Správná odpověď Lovce = +${gameState.hunterStepValue} kroky`;
+                } else {
+                    runInfoBox.className = 'lg:col-span-7 chase-panel chase-panel-active rounded-2xl p-6 sm:p-7 flex flex-col justify-between';
+                    phaseBadge.textContent = `ÚNIK TÝMU • ${activeTeamName}`;
+                    phaseBadge.className = 'inline-block chase-chevron-badge bg-cyan-500/20 border border-cyan-400/40 px-4 py-1 text-xs font-black tracking-[0.2em] text-cyan-300 uppercase';
+                    ruleHint.textContent = 'Správná odpověď týmu = +1 krok';
+                }
+
+                document.getElementById('tvActiveRunnerTitle').textContent = isHunterPhase
+                    ? `LOVEC vs. ${activeTeamName}`
+                    : activeTeamName;
+                document.getElementById('tvActiveBankMoney').textContent = formatMoney(run.bankTokens * rate);
+                document.getElementById('tvActiveStartBonus').textContent =
+                    `Startovní náskok ze 2. kola: ${run.bonusSteps} ${run.bonusSteps === 1 ? 'krok' : 'kroky'}`;
+
+                const stopBanner = document.getElementById('tvStopTimeBanner');
+                if (gameState.stopTimeBanner && isHunterPhase) {
+                    stopBanner.classList.remove('hidden');
+                } else {
+                    stopBanner.classList.add('hidden');
+                }
+
+                updateTimerVisuals(getCurrentRemainingSeconds(gameState));
+
+                // Vykreslení finálové dráhy
+                const maxTrackCells = Math.max(20, totalSteps + 2);
+                const trackGrid = document.getElementById('tvChaseTrackGrid');
+                trackGrid.style.gridTemplateColumns = `repeat(${Math.min(maxTrackCells, 22)}, minmax(0, 1fr))`;
+
+                let cellsHtml = '';
+                for (let step = 1; step <= maxTrackCells; step++) {
+                    const isFilledByTeam = step <= totalSteps;
+                    const isCaughtHere = isHunterPhase && step <= run.hunterSteps;
+                    const isHunterHead = isHunterPhase && step === run.hunterSteps && run.hunterSteps > 0;
+                    const isTeamHead = step === totalSteps && totalSteps > 0 && !isCaughtHere;
+
+                    let cellCls = 'track-cell rounded-lg py-3 sm:py-4 flex flex-col items-center justify-center border font-mono-timer text-xs sm:text-sm font-black ';
+                    let label = String(step);
+
+                    if (isCaughtHere) {
+                        cellCls += 'bg-gradient-to-b from-rose-500 to-rose-700 border-rose-300 text-white shadow-md shadow-rose-500/30';
+                        if (isHunterHead) label = '🔥';
+                    } else if (isFilledByTeam) {
+                        cellCls += isTeamHead
+                            ? 'bg-gradient-to-b from-cyan-400 to-cyan-600 border-white text-slate-950 shadow-lg shadow-cyan-400/40 scale-105'
+                            : 'bg-cyan-500/35 border-cyan-400/60 text-cyan-100';
+                    } else {
+                        cellCls += 'bg-slate-950/80 border-slate-800/80 text-slate-600';
+                    }
+
+                    cellsHtml += `<div class="${cellCls}">${label}</div>`;
+                }
+                trackGrid.innerHTML = cellsHtml;
+
+                document.getElementById('tvTrackScoreSummary').textContent =
+                    `Cíl týmu: ${totalSteps} kroků • Lovec: ${run.hunterSteps} kroků`;
+
+                // Spodní srovnání obou týmů
+                const renderCompareCard = (tNum, runData, stepsTotal) => {
+                    const isCurrent = activeTeamNum === tNum;
+                    const card = document.getElementById(`tvCompareTeam${tNum}Card`);
+                    const badge = document.getElementById(`tvCompT${tNum}StatusBadge`);
+
+                    card.className = isCurrent
+                        ? 'rounded-2xl bg-slate-950/95 border-2 border-cyan-400 p-4 sm:p-5 flex items-center justify-between gap-4 shadow-lg'
+                        : 'rounded-2xl bg-slate-950/80 border border-slate-800 p-4 sm:p-5 flex items-center justify-between gap-4 opacity-80';
+
+                    if (runData.status === 'escaped') {
+                        badge.textContent = '🏆 UNIKLI LOVCI!';
+                        badge.className = 'px-2 py-0.5 rounded text-[10px] font-black bg-emerald-500/20 border border-emerald-400/40 text-emerald-300';
+                    } else if (runData.status === 'caught') {
+                        badge.textContent = '🔥 DOSTIŽENI';
+                        badge.className = 'px-2 py-0.5 rounded text-[10px] font-black bg-rose-500/20 border border-rose-400/40 text-rose-300';
+                    } else {
+                        badge.textContent = isCurrent ? 'PRÁVĚ HRAJE' : 'PŘIPRAVENO';
+                        badge.className = 'px-2 py-0.5 rounded text-[10px] font-black bg-cyan-500/15 text-cyan-300';
+                    }
+
+                    document.getElementById(`tvCompT${tNum}Name`).textContent = tNum === 1 ? metaData.team1Name : metaData.team2Name;
+                    document.getElementById(`tvCompT${tNum}Money`).textContent = formatMoney(runData.bankTokens * rate);
+                    document.getElementById(`tvCompT${tNum}Detail`).textContent =
+                        `Náskok: ${runData.bonusSteps} + Odpovědi: ${runData.answeredSteps} | Lovec: ${runData.hunterSteps}`;
+                    document.getElementById(`tvCompT${tNum}Steps`).textContent = String(stepsTotal);
+                };
+
+                renderCompareCard(1, gameState.team1, t1Total);
+                renderCompareCard(2, gameState.team2, t2Total);
+            }
+
+            if (currentRole === 'host') {
+                // Přepínač jízdy Týmu 1 / Týmu 2
+                const btnT1 = document.getElementById('hostSelectTeam1RunBtn');
+                const btnT2 = document.getElementById('hostSelectTeam2RunBtn');
+
+                document.getElementById('hostT1BtnTitle').textContent = metaData.team1Name;
+                document.getElementById('hostT1BtnMeta').textContent = `${t1Total} kroků • ${formatMoney(gameState.team1.bankTokens * rate)}`;
+                document.getElementById('hostT2BtnTitle').textContent = metaData.team2Name;
+                document.getElementById('hostT2BtnMeta').textContent = `${t2Total} kroků • ${formatMoney(gameState.team2.bankTokens * rate)}`;
+
+                btnT1.className = activeTeamNum === 1
+                    ? 'py-2.5 px-3 rounded-xl border-2 border-cyan-400 bg-cyan-500/20 text-left transition'
+                    : 'py-2.5 px-3 rounded-xl border border-slate-800 bg-slate-950/80 text-left opacity-75 transition';
+                btnT2.className = activeTeamNum === 2
+                    ? 'py-2.5 px-3 rounded-xl border-2 border-sky-400 bg-sky-500/20 text-left transition'
+                    : 'py-2.5 px-3 rounded-xl border border-slate-800 bg-slate-950/80 text-left opacity-75 transition';
+
+                // Přepínač fáze: Tým utíká vs Lovec stíhá
+                const phaseTeamBtn = document.getElementById('hostPhaseTeamBtn');
+                const phaseHunterBtn = document.getElementById('hostPhaseHunterBtn');
+                phaseTeamBtn.className = !isHunterPhase
+                    ? 'py-2.5 px-3 rounded-xl border-2 border-cyan-400 bg-cyan-500 text-slate-950 text-xs font-black uppercase tracking-wider transition'
+                    : 'py-2.5 px-3 rounded-xl border border-slate-800 bg-slate-950 text-slate-400 text-xs font-bold uppercase tracking-wider transition';
+                phaseHunterBtn.className = isHunterPhase
+                    ? 'py-2.5 px-3 rounded-xl border-2 border-rose-400 bg-rose-600 text-white text-xs font-black uppercase tracking-wider transition'
+                    : 'py-2.5 px-3 rounded-xl border border-slate-800 bg-slate-950 text-slate-400 text-xs font-bold uppercase tracking-wider transition';
+
+                // Časomíra a stav dráhy na mobilu
+                const rem = getCurrentRemainingSeconds(gameState);
+                document.getElementById('hostTimerDisplay').textContent = formatSeconds(rem);
+                document.getElementById('hostTrackNumbers').textContent = `Tým: ${totalSteps} • Lovec: ${run.hunterSteps}`;
+
+                const outcomeBadge = document.getElementById('hostOutcomeBadge');
+                if (run.status === 'escaped') {
+                    outcomeBadge.textContent = '🏆 TÝM UNIKL LOVCI!';
+                    outcomeBadge.className = 'text-[11px] font-black text-emerald-400 mt-0.5';
+                } else if (run.status === 'caught') {
+                    outcomeBadge.textContent = '🔥 LOVEC TÝM DOSTIHNL';
+                    outcomeBadge.className = 'text-[11px] font-black text-rose-400 mt-0.5';
+                } else {
+                    outcomeBadge.textContent = `Náskok ze 2. kola: ${run.bonusSteps} + Odpovědi: ${run.answeredSteps}`;
+                    outcomeBadge.className = 'text-[11px] font-bold text-slate-400 mt-0.5';
+                }
+
+                const startBtn = document.getElementById('hostStartPauseBtn');
+                if (gameState.timerRunning) {
+                    startBtn.textContent = '⏸ PAUZA';
+                    startBtn.className = 'col-span-2 py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-98 text-slate-950 font-black text-base uppercase tracking-wider transition';
+                } else {
+                    startBtn.textContent = rem < gameState.finalDuration && rem > 0 ? '▶ POKRAČOVAT' : '▶ START ČASU';
+                    startBtn.className = 'col-span-2 py-3.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 active:scale-98 text-slate-950 font-black text-base uppercase tracking-wider transition';
+                }
+
+                // Zobrazení správných tlačítek pro fázi Týmu vs Lovce
+                const teamControls = document.getElementById('hostTeamControlsBox');
+                const hunterControls = document.getElementById('hostHunterControlsBox');
+                if (isHunterPhase) {
+                    teamControls.classList.add('hidden');
+                    hunterControls.classList.remove('hidden');
+                    document.getElementById('hostHunterHitTitle').textContent = `🔥 LOVEC SPRÁVNĚ (+${gameState.hunterStepValue})`;
+                } else {
+                    hunterControls.classList.add('hidden');
+                    teamControls.classList.remove('hidden');
+                }
+
+                // Hodnoty v nastavení
+                document.getElementById('finalDurationSelect').value = String(gameState.finalDuration);
+                document.getElementById('hunterStepValueSelect').value = String(gameState.hunterStepValue);
+                document.getElementById('cfgT1Title').textContent = metaData.team1Name;
+                document.getElementById('cfgT1Bonus').textContent = String(gameState.team1.bonusSteps);
+                document.getElementById('cfgT1Tokens').textContent = String(gameState.team1.bankTokens);
+                document.getElementById('cfgT2Title').textContent = metaData.team2Name;
+                document.getElementById('cfgT2Bonus').textContent = String(gameState.team2.bonusSteps);
+                document.getElementById('cfgT2Tokens').textContent = String(gameState.team2.bankTokens);
+            }
+        }
+
+        // ==================== OVLÁDACÍ AKCE MODERÁTORA ====================
+        function initAppBindings() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const urlRoom = (urlParams.get('room') || '').trim().toUpperCase();
+            const roomInput = document.getElementById('roomCodeInput');
+            if (roomInput && !roomInput.value) {
+                roomInput.value = urlRoom || 'LOV1';
+            }
+
+            const bindClick = (id, fn) => {
+                const el = document.getElementById(id);
+                if (el) el.addEventListener('click', fn);
+            };
+
+            bindClick('selectTvBtn', () => joinRoom('tv'));
+            bindClick('selectHostBtn', () => joinRoom('host'));
+
+            // Přechod zpět na 2. kolo
+            document.querySelectorAll('[data-go-round2]').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    e.preventDefault();
+                    const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}` : '';
+                    const target = `kolo2.html${codeParam}`;
+                    if (window.location.protocol !== 'blob:') {
+                        window.location.href = target;
+                        return;
+                    }
+                    const opened = window.open(target, '_blank');
+                    if (!opened) {
+                        showToast('V náhledu editoru přepněte záložku souboru na 2. kolo (kolo2.html).');
+                    }
+                });
+            });
+
+            bindClick('tvAudioToggleBtn', () => soundEngine.toggle());
+            bindClick('tvFullscreenBtn', () => {
+                if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+                else document.exitFullscreen().catch(() => {});
+            });
+            bindClick('tvExitBtn', () => {
+                if (unsubscribeRound3) unsubscribeRound3();
+                clearInterval(tvTimerInterval);
+                document.getElementById('tvScreen')?.classList.add('hidden');
+                document.getElementById('setupScreen')?.classList.remove('hidden');
+            });
+            bindClick('hostExitBtn', () => {
+                if (unsubscribeRound3) unsubscribeRound3();
+                clearInterval(hostTimerInterval);
+                document.getElementById('hostScreen')?.classList.add('hidden');
+                document.getElementById('setupScreen')?.classList.remove('hidden');
+            });
+
+            bindClick('hostSettingsToggleBtn', () => {
+                document.getElementById('hostSettingsPanel')?.classList.toggle('hidden');
+            });
+
+            bindClick('syncFromRound2Btn', async () => {
+                const prev = await loadPreviousRoundsData(roomCode);
+                await updateRound3State({
+                    team1: { ...gameState.team1, bonusSteps: prev.t1Bonus, bankTokens: prev.t1Tokens },
+                    team2: { ...gameState.team2, bonusSteps: prev.t2Bonus, bankTokens: prev.t2Tokens }
+                });
+                showToast('Banky a startovní náskoky načteny ze 2. kola');
+            });
+
+            document.getElementById('finalDurationSelect')?.addEventListener('change', async (e) => {
+                const val = Number(e.target.value) || 120;
+                await updateRound3State({
+                    finalDuration: val,
+                    timerRunning: false,
+                    timerEndTimestamp: null,
+                    timerRemainingSeconds: val
+                });
+            });
+
+            document.getElementById('hunterStepValueSelect')?.addEventListener('change', async (e) => {
+                await updateRound3State({ hunterStepValue: Number(e.target.value) || 2 });
+            });
+
+            document.querySelectorAll('[data-adj-bonus]').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const [tStr, dStr] = btn.dataset.adjBonus.split(':');
+                    const tKey = tStr === '2' ? 'team2' : 'team1';
+                    const delta = Number(dStr);
+                    const cur = gameState[tKey];
+                    await updateRound3State({
+                        [tKey]: { ...cur, bonusSteps: Math.max(0, (Number(cur.bonusSteps) || 0) + delta) }
+                    });
+                });
+            });
+
+            document.querySelectorAll('[data-adj-tokens]').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const [tStr, dStr] = btn.dataset.adjTokens.split(':');
+                    const tKey = tStr === '2' ? 'team2' : 'team1';
+                    const delta = Number(dStr);
+                    const cur = gameState[tKey];
+                    await updateRound3State({
+                        [tKey]: { ...cur, bankTokens: Math.max(0, (Number(cur.bankTokens) || 0) + delta) }
+                    });
+                });
+            });
+
+            bindClick('resetFinalAllBtn', async () => {
+                await updateRound3State({
+                    phase: 'team',
+                    stopTimeBanner: false,
+                    team1: { ...gameState.team1, answeredSteps: 0, hunterSteps: 0, status: 'playing' },
+                    team2: { ...gameState.team2, answeredSteps: 0, hunterSteps: 0, status: 'playing' },
+                    timerRunning: false,
+                    timerEndTimestamp: null,
+                    timerRemainingSeconds: gameState.finalDuration
+                });
+                showToast('Finálové kroky obou týmů byly vynulovány');
+            });
+
+            // Přepnutí mezi jízdou Týmu 1 a Týmu 2
+            bindClick('hostSelectTeam1RunBtn', async () => {
+                if (gameState.activeRunTeam === 1) return;
+                await updateRound3State({
+                    activeRunTeam: 1,
+                    phase: 'team',
+                    stopTimeBanner: false,
+                    timerRunning: false,
+                    timerEndTimestamp: null,
+                    timerRemainingSeconds: gameState.finalDuration
+                });
+            });
+
+            bindClick('hostSelectTeam2RunBtn', async () => {
+                if (gameState.activeRunTeam === 2) return;
+                await updateRound3State({
+                    activeRunTeam: 2,
+                    phase: 'team',
+                    stopTimeBanner: false,
+                    timerRunning: false,
+                    timerEndTimestamp: null,
+                    timerRemainingSeconds: gameState.finalDuration
+                });
+            });
+
+            // Přepnutí fáze A (Tým utíká) / fáze B (Lovec stíhá)
+            bindClick('hostPhaseTeamBtn', async () => {
+                if (gameState.phase === 'team') return;
+                await updateRound3State({
+                    phase: 'team',
+                    stopTimeBanner: false,
+                    timerRunning: false,
+                    timerEndTimestamp: null,
+                    timerRemainingSeconds: gameState.finalDuration
+                });
+            });
+
+            bindClick('hostPhaseHunterBtn', async () => {
+                if (gameState.phase === 'hunter') return;
+                await updateRound3State({
+                    phase: 'hunter',
+                    stopTimeBanner: false,
+                    timerRunning: false,
+                    timerEndTimestamp: null,
+                    timerRemainingSeconds: gameState.finalDuration
+                });
+            });
+
+            // Start / Pauza / Reset času
+            bindClick('hostStartPauseBtn', async () => {
+                if (gameState.timerRunning) {
+                    const rem = getCurrentRemainingSeconds(gameState);
+                    await updateRound3State({
+                        timerRunning: false,
+                        timerEndTimestamp: null,
+                        timerRemainingSeconds: rem
+                    });
+                } else {
+                    let startFrom = getCurrentRemainingSeconds(gameState);
+                    if (startFrom <= 0) startFrom = gameState.finalDuration;
+                    const isFresh = Math.abs(startFrom - gameState.finalDuration) < 0.2;
+
+                    await updateRound3State({
+                        timerRunning: true,
+                        stopTimeBanner: false,
+                        timerEndTimestamp: Date.now() + startFrom * 1000,
+                        timerRemainingSeconds: startFrom,
+                        lastSoundEvent: isFresh ? { id: crypto.randomUUID(), type: 'start' } : gameState.lastSoundEvent
+                    });
+                }
+            });
+
+            bindClick('hostResetTimerBtn', async () => {
+                await updateRound3State({
+                    timerRunning: false,
+                    stopTimeBanner: false,
+                    timerEndTimestamp: null,
+                    timerRemainingSeconds: gameState.finalDuration
+                });
+            });
+
+            // Akce Fáze A: Tým utíká
+            bindClick('hostTeamCorrectBtn', async () => {
+                const tKey = gameState.activeRunTeam === 2 ? 'team2' : 'team1';
+                const run = getRunObj(gameState);
+                await updateRound3State({
+                    [tKey]: { ...run, answeredSteps: (Number(run.answeredSteps) || 0) + 1 },
+                    lastSoundEvent: { id: crypto.randomUUID(), type: 'teamStep' }
+                });
+            });
+
+            bindClick('hostTeamWrongBtn', async () => {
+                await updateRound3State({
+                    lastSoundEvent: { id: crypto.randomUUID(), type: 'wrong' }
+                });
+            });
+
+            bindClick('hostTeamMinusStepBtn', async () => {
+                const tKey = gameState.activeRunTeam === 2 ? 'team2' : 'team1';
+                const run = getRunObj(gameState);
+                await updateRound3State({
+                    [tKey]: { ...run, answeredSteps: Math.max(0, (Number(run.answeredSteps) || 0) - 1) }
+                });
+            });
+
+            // Akce Fáze B: Lovec stíhá
+            bindClick('hostHunterCorrectBtn', async () => {
+                const tKey = gameState.activeRunTeam === 2 ? 'team2' : 'team1';
+                const run = getRunObj(gameState);
+                const totalTarget = getTotalTeamSteps(run);
+                const nextHunter = (Number(run.hunterSteps) || 0) + (Number(gameState.hunterStepValue) || 2);
+
+                if (nextHunter >= totalTarget && totalTarget > 0) {
+                    // Lovec tým dostihl! Zastavíme čas a označíme dopadení
+                    await updateRound3State({
+                        timerRunning: false,
+                        timerEndTimestamp: null,
+                        stopTimeBanner: false,
+                        [tKey]: { ...run, hunterSteps: totalTarget, status: 'caught' },
+                        lastSoundEvent: { id: crypto.randomUUID(), type: 'caught' }
+                    });
+                    showToast('🔥 Lovec dostihl tým! Čas zastaven.');
+                } else {
+                    await updateRound3State({
+                        stopTimeBanner: false,
+                        [tKey]: { ...run, hunterSteps: nextHunter },
+                        lastSoundEvent: { id: crypto.randomUUID(), type: 'hunterStep' }
+                    });
+                }
+            });
+
+            // STOP ČASU při zaváhání Lovce
+            bindClick('hostHunterStopTimeBtn', async () => {
+                const rem = getCurrentRemainingSeconds(gameState);
+                await updateRound3State({
+                    timerRunning: false,
+                    timerEndTimestamp: null,
+                    timerRemainingSeconds: rem,
+                    stopTimeBanner: true,
+                    lastSoundEvent: { id: crypto.randomUUID(), type: 'stopTime' }
+                });
+            });
+
+            // Tým odpověděl správně po zaváhání Lovce -> Lovec o 1 krok zpět
+            bindClick('hostPushHunterBackBtn', async () => {
+                const tKey = gameState.activeRunTeam === 2 ? 'team2' : 'team1';
+                const run = getRunObj(gameState);
+                const nextHunter = Math.max(0, (Number(run.hunterSteps) || 0) - 1);
+                await updateRound3State({
+                    stopTimeBanner: false,
+                    [tKey]: { ...run, hunterSteps: nextHunter, status: 'playing' },
+                    lastSoundEvent: { id: crypto.randomUUID(), type: 'pushBack' }
+                });
+                showToast('🛡 Lovec vrácen o 1 krok zpět!');
+            });
+
+            bindClick('hostHunterMinusStepBtn', async () => {
+                const tKey = gameState.activeRunTeam === 2 ? 'team2' : 'team1';
+                const run = getRunObj(gameState);
+                const nextHunter = Math.max(0, (Number(run.hunterSteps) || 0) - 1);
+                await updateRound3State({
+                    [tKey]: { ...run, hunterSteps: nextHunter, status: 'playing' }
+                });
+            });
+
+            bindClick('playFinaleFanfareBtn', async () => {
+                await updateRound3State({
+                    lastSoundEvent: { id: crypto.randomUUID(), type: 'fanfare' }
+                });
+                showToast('🏆 Závěrečné fanfáry spuštěny na TV!');
+            });
+
+            initFirebase();
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initAppBindings);
+        } else {
+            initAppBindings();
+        }
+    </script>
+</body>
+</html>
