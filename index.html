@@ -824,10 +824,13 @@
 
             saveLocalFallback(roomCode, gameState);
 
-            if (currentRole === 'tv' && gameState.activeStage === 'round2') {
-                const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}&role=tv` : '?role=tv';
-                window.location.href = `kolo2.html${codeParam}`;
-                return;
+            if (currentRole === 'tv' && gameState.stageNavToken && gameState.stageNavToken !== lastHandledSoundRef.navToken) {
+                lastHandledSoundRef.navToken = gameState.stageNavToken;
+                if (gameState.activeStage === 'round2') {
+                    const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}&role=tv` : '?role=tv';
+                    window.location.href = `kolo2.html${codeParam}`;
+                    return;
+                }
             }
 
             if (currentRole === 'tv' && gameState.lastSoundEvent && gameState.lastSoundEvent.id !== lastHandledSoundRef.value) {
@@ -877,6 +880,8 @@
 
             const localCached = loadLocalFallback(roomCode);
             gameState = mergeWithDefaults(localCached);
+            gameState.activeStage = 'round1';
+            saveLocalFallback(roomCode, gameState);
 
             // Okamžitě přepneme obrazovku, aby na pomalejším mobilním internetu nečekala na Firebase
             document.getElementById('setupScreen')?.classList.add('hidden');
@@ -893,10 +898,10 @@
                 startHostLoop();
             }
 
-            updateConnectionIndicators();
-            renderUI();
-
-            const lastHandledSoundRef = { value: gameState.lastSoundEvent?.id || null };
+            const lastHandledSoundRef = {
+                value: gameState.lastSoundEvent?.id || null,
+                navToken: gameState.stageNavToken || null
+            };
 
             if (db) {
                 const roomRef = getRoomRef(roomCode);
@@ -905,8 +910,11 @@
                     if (!snap.exists()) {
                         await set(roomRef, gameState);
                     } else {
-                        gameState = mergeWithDefaults(snap.val());
+                        const existing = snap.val();
+                        lastHandledSoundRef.navToken = existing.stageNavToken || null;
+                        gameState = mergeWithDefaults({ ...existing, activeStage: 'round1' });
                         lastHandledSoundRef.value = gameState.lastSoundEvent?.id || null;
+                        await update(roomRef, { activeStage: 'round1' });
                         if (role === 'host') populateSettingsInputs();
                         renderUI();
                     }
@@ -1277,7 +1285,7 @@
                     e.preventDefault();
                     const currentCode = (document.getElementById('roomCodeInput')?.value || roomCode || 'LOV1').trim().toUpperCase();
                     if (currentRole === 'host' && roomCode) {
-                        await updateRoomState({ activeStage: 'round2' });
+                        await updateRoomState({ activeStage: 'round2', stageNavToken: makeEventId() });
                     }
                     const roleParam = currentRole ? `&role=${encodeURIComponent(currentRole)}` : '';
                     window.location.href = `kolo2.html?room=${encodeURIComponent(currentCode)}${roleParam}`;
