@@ -955,9 +955,12 @@
             gameState = mergeRound3State(rawData);
             saveLocalRound3(roomCode, gameState);
 
-            if (currentRole === 'tv' && gameState.activeStage === 'round2') {
-                window.location.href = `kolo2.html?room=${encodeURIComponent(roomCode)}&role=tv`;
-                return;
+            if (currentRole === 'tv' && gameState.stageNavToken && gameState.stageNavToken !== lastSoundRef.navToken) {
+                lastSoundRef.navToken = gameState.stageNavToken;
+                if (gameState.activeStage === 'round2') {
+                    window.location.href = `kolo2.html?room=${encodeURIComponent(roomCode)}&role=tv`;
+                    return;
+                }
             }
 
             if (currentRole === 'tv' && gameState.lastSoundEvent && gameState.lastSoundEvent.id !== lastSoundRef.value) {
@@ -1005,8 +1008,13 @@
                 fresh.team2.bankTokens = prevSummary.t2Tokens;
                 gameState = fresh;
             }
+            gameState.activeStage = 'round3';
+            saveLocalRound3(roomCode, gameState);
 
-            const lastSoundRef = { value: gameState.lastSoundEvent?.id || null };
+            const lastSoundRef = {
+                value: gameState.lastSoundEvent?.id || null,
+                navToken: gameState.stageNavToken || null
+            };
 
             if (db) {
                 const r3Ref = ref(db, `games/${roomCode}/round3`);
@@ -1015,8 +1023,11 @@
                     if (!snap.exists()) {
                         await set(r3Ref, gameState);
                     } else {
-                        gameState = mergeRound3State(snap.val());
+                        const existing = snap.val();
+                        lastSoundRef.navToken = existing.stageNavToken || null;
+                        gameState = mergeRound3State({ ...existing, activeStage: 'round3' });
                         lastSoundRef.value = gameState.lastSoundEvent?.id || null;
+                        await update(r3Ref, { activeStage: 'round3' });
                     }
                 } catch (err) {
                     console.warn('Firebase round3 fallback:', err);
@@ -1404,7 +1415,7 @@
                     e.preventDefault();
                     const currentCode = (document.getElementById('roomCodeInput')?.value || roomCode || 'LOV1').trim().toUpperCase();
                     if (currentRole === 'host' && roomCode) {
-                        await updateRound3State({ activeStage: 'round2' });
+                        await updateRound3State({ activeStage: 'round2', stageNavToken: crypto.randomUUID() });
                     }
                     const roleParam = currentRole ? `&role=${encodeURIComponent(currentRole)}` : '';
                     window.location.href = `kolo2.html?room=${encodeURIComponent(currentCode)}${roleParam}`;
