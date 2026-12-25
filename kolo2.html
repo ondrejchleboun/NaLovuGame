@@ -905,6 +905,15 @@
             gameState = mergeRound2State(rawData);
             saveLocalRound2(roomCode, gameState);
 
+            if (currentRole === 'tv' && gameState.activeStage === 'round3') {
+                window.location.href = `kolo3.html?room=${encodeURIComponent(roomCode)}&role=tv`;
+                return;
+            }
+            if (currentRole === 'tv' && gameState.activeStage === 'round1') {
+                window.location.href = `index.html?room=${encodeURIComponent(roomCode)}&role=tv`;
+                return;
+            }
+
             if (currentRole === 'tv' && gameState.lastSoundEvent && gameState.lastSoundEvent.id !== lastSoundRef.value) {
                 lastSoundRef.value = gameState.lastSoundEvent.id;
                 const t = gameState.lastSoundEvent.type;
@@ -1309,8 +1318,13 @@
         }
 
         function initAppBindings() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const urlRoom = (urlParams.get('room') || '').trim().toUpperCase();
+            const urlRole = (urlParams.get('role') || '').trim().toLowerCase();
             const roomInput = document.getElementById('roomCodeInput');
-            if (roomInput && !roomInput.value) roomInput.value = 'LOV1';
+            if (roomInput) {
+                roomInput.value = urlRoom || roomInput.value || 'LOV1';
+            }
 
             const bindClick = (id, fn) => {
                 const el = document.getElementById(id);
@@ -1320,61 +1334,29 @@
             bindClick('selectTvBtn', () => joinRoom('tv'));
             bindClick('selectHostBtn', () => joinRoom('host'));
 
-            // Spolehlivé přepnutí zpět na 1. kolo (index.html nebo na_lovu_kolo1.html)
+            // Spolehlivé přepnutí zpět na 1. kolo (index.html) s přenosem kódu místnosti i role
             document.querySelectorAll('[data-go-round1]').forEach(btn => {
                 btn.addEventListener('click', async (e) => {
                     e.preventDefault();
-                    const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}` : '';
-                    const candidates = [`index.html${codeParam}`, `na_lovu_kolo1.html${codeParam}`];
-
-                    // Pokud běžíme v klasickém prohlížeči na serveru/disku, ověříme dostupný soubor
-                    if (window.location.protocol !== 'blob:') {
-                        for (const target of candidates) {
-                            try {
-                                const res = await fetch(target.split('?')[0], { method: 'HEAD' });
-                                if (res.ok) {
-                                    window.location.href = target;
-                                    return;
-                                }
-                            } catch (_) {}
-                        }
-                        window.location.href = candidates[0];
-                        return;
+                    const currentCode = (document.getElementById('roomCodeInput')?.value || roomCode || 'LOV1').trim().toUpperCase();
+                    if (currentRole === 'host' && roomCode) {
+                        await updateRound2State({ activeStage: 'round1' });
                     }
-
-                    // V náhledovém sandboxu prohlížeče otevřeme odkaz v novém okně nebo upozorníme
-                    const opened = window.open(candidates[0], '_blank');
-                    if (!opened) {
-                        showToast('V náhledu editoru přepněte záložku souboru na 1. kolo (na_lovu_kolo1.html).');
-                    }
+                    const roleParam = currentRole ? `&role=${encodeURIComponent(currentRole)}` : '';
+                    window.location.href = `index.html?room=${encodeURIComponent(currentCode)}${roleParam}`;
                 });
             });
 
+            // Spolehlivé přepnutí na 3. kolo (kolo3.html) s přenosem kódu místnosti i role
             document.querySelectorAll('[data-go-round3]').forEach(btn => {
                 btn.addEventListener('click', async (e) => {
                     e.preventDefault();
-                    const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}` : '';
-                    const target = `kolo3.html${codeParam}`;
-
-                    // Pokud běžíme na reálném hostingu nebo lokálně ze složky, ověříme dostupnost souboru kolo3.html
-                    if (window.location.protocol !== 'blob:' && window.location.protocol !== 'about:') {
-                        try {
-                            const res = await fetch('kolo3.html', { method: 'HEAD' });
-                            if (res.ok) {
-                                window.location.href = target;
-                                return;
-                            }
-                        } catch (_) {
-                            // U lokálního file:// protokolu může fetch vyhodit CORS, ale přímé přesměrování funguje
-                            if (window.location.protocol === 'file:') {
-                                window.location.href = target;
-                                return;
-                            }
-                        }
+                    const currentCode = (document.getElementById('roomCodeInput')?.value || roomCode || 'LOV1').trim().toUpperCase();
+                    if (currentRole === 'host' && roomCode) {
+                        await updateRound2State({ activeStage: 'round3' });
                     }
-
-                    // V náhledovém prostředí editoru neotevíráme prázdné bílé okno, ale zobrazíme instrukci
-                    showToast('V náhledu editoru klikněte nahoře na záložku „kolo3.html“ (na webu se přepne automaticky).');
+                    const roleParam = currentRole ? `&role=${encodeURIComponent(currentRole)}` : '';
+                    window.location.href = `kolo3.html?room=${encodeURIComponent(currentCode)}${roleParam}`;
                 });
             });
 
@@ -1552,6 +1534,10 @@
             });
 
             initFirebase();
+
+            if (urlRoom && (urlRole === 'tv' || urlRole === 'host')) {
+                joinRoom(urlRole);
+            }
         }
 
         if (document.readyState === 'loading') {
