@@ -85,6 +85,14 @@
                     >
                         ← 1. kolo
                     </button>
+                    <button 
+                        type="button"
+                        data-go-round3
+                        class="px-3.5 py-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center justify-center transition cursor-pointer"
+                        title="Přejít na 3. kolo (kolo3.html)"
+                    >
+                        3. kolo →
+                    </button>
                 </div>
             </div>
 
@@ -149,6 +157,13 @@
                     class="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition cursor-pointer"
                 >
                     ← 1. kolo
+                </button>
+                <button 
+                    type="button"
+                    data-go-round3
+                    class="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-bold transition cursor-pointer"
+                >
+                    3. kolo →
                 </button>
                 <button 
                     id="tvAudioToggleBtn" 
@@ -299,6 +314,13 @@
                     class="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 cursor-pointer"
                 >
                     ← 1. kolo
+                </button>
+                <button 
+                    type="button"
+                    data-go-round3
+                    class="px-2.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-bold text-amber-200 cursor-pointer"
+                >
+                    3. kolo →
                 </button>
                 <button 
                     id="hostSetupToggleBtn" 
@@ -1328,6 +1350,22 @@
                 });
             });
 
+            document.querySelectorAll('[data-go-round3]').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}` : '';
+                    const target = `kolo3.html${codeParam}`;
+                    if (window.location.protocol !== 'blob:') {
+                        window.location.href = target;
+                        return;
+                    }
+                    const opened = window.open(target, '_blank');
+                    if (!opened) {
+                        showToast('V náhledu editoru přepněte záložku souboru na 3. kolo (kolo3.html).');
+                    }
+                });
+            });
+
             bindClick('tvAudioToggleBtn', () => soundEngine.toggle());
             bindClick('tvFullscreenBtn', () => {
                 if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
@@ -1350,24 +1388,23 @@
 
             bindClick('syncFromRound1Btn', async () => {
                 await loadRound1Data(roomCode);
-                const freshDuels = buildDefaultDuelsFromRound1(round1Data);
-                await updateRound2State({
-                    duels: freshDuels,
-                    teamAnswer: null,
-                    hunterAnswer: null,
-                    correctAnswer: null
+                const updatedDuels = gameState.duels.map(d => {
+                    const base = getDuelBaseTokens(d);
+                    const offset = d.offerType === 'high' ? 2 : (d.offerType === 'low' ? -1 : 0);
+                    return { ...d, stakeTokens: Math.max(0, base + offset) };
                 });
-                showToast('Žetony a hráči aktualizováni z 1. kola');
+                await updateRound2State({ duels: updatedDuels });
+                showToast('Žetony a jména hráčů obnoveny z 1. kola');
             });
 
-            // Nabídky Lovce (vyšší / střední / nižší)
+            // Předvolby nabídky Lovce (vyšší / střední / nižší)
             document.querySelectorAll('.offer-preset-btn').forEach(btn => {
                 btn.addEventListener('click', async () => {
-                    const offer = btn.dataset.offer;
+                    const offer = btn.dataset.offer; // 'high' | 'mid' | 'low'
                     const idx = gameState.activeDuelIndex;
                     const updatedDuels = gameState.duels.map((d, i) => {
                         if (i !== idx) return d;
-                        const base = getDuelBaseTokens({ ...d, offerType: offer });
+                        const base = getDuelBaseTokens(d);
                         const offset = offer === 'high' ? 2 : (offer === 'low' ? -1 : 0);
                         const startTeamPos = offer === 'high' ? 3 : (offer === 'low' ? 5 : 4);
                         return {
@@ -1379,16 +1416,13 @@
                             status: 'playing'
                         };
                     });
-                    await updateRound2State({ duels: updatedDuels });
+                    await updateRound2State({
+                        duels: updatedDuels,
+                        teamAnswer: null,
+                        hunterAnswer: null,
+                        correctAnswer: null
+                    });
                 });
-            });
-
-            bindClick('stakePlusBtn', async () => {
-                const idx = gameState.activeDuelIndex;
-                const updatedDuels = gameState.duels.map((d, i) =>
-                    i === idx ? { ...d, stakeTokens: (Number(d.stakeTokens) || 0) + 1 } : d
-                );
-                await updateRound2State({ duels: updatedDuels });
             });
 
             bindClick('stakeMinusBtn', async () => {
@@ -1399,7 +1433,15 @@
                 await updateRound2State({ duels: updatedDuels });
             });
 
-            // Volby A / B / C
+            bindClick('stakePlusBtn', async () => {
+                const idx = gameState.activeDuelIndex;
+                const updatedDuels = gameState.duels.map((d, i) =>
+                    i === idx ? { ...d, stakeTokens: (Number(d.stakeTokens) || 0) + 1 } : d
+                );
+                await updateRound2State({ duels: updatedDuels });
+            });
+
+            // Volba Týmu A/B/C
             document.querySelectorAll('.team-ans-btn').forEach(btn => {
                 btn.addEventListener('click', async () => {
                     const letter = btn.dataset.teamAns;
@@ -1410,6 +1452,7 @@
                 });
             });
 
+            // Volba Lovce A/B/C
             document.querySelectorAll('.hunter-ans-btn').forEach(btn => {
                 btn.addEventListener('click', async () => {
                     const letter = btn.dataset.hunterAns;
@@ -1420,6 +1463,7 @@
                 });
             });
 
+            // Správná odpověď A/B/C
             document.querySelectorAll('.correct-ans-btn').forEach(btn => {
                 btn.addEventListener('click', async () => {
                     await evaluateQuestionAnswer(btn.dataset.correctAns);
@@ -1434,27 +1478,50 @@
                 });
             });
 
-            // Ruční úprava schodů
-            const adjustStep = async (who, delta) => {
+            // Ruční kroky na schodech
+            bindClick('stepHunterPlusBtn', async () => {
                 const idx = gameState.activeDuelIndex;
                 const updatedDuels = gameState.duels.map((d, i) => {
                     if (i !== idx) return d;
-                    let h = d.hunterPos;
-                    let t = d.teamPos;
-                    if (who === 'hunter') h = Math.max(1, Math.min(7, h + delta));
-                    if (who === 'team') t = Math.max(2, Math.min(8, t + delta));
-                    let st = 'playing';
-                    if (h >= t) st = 'caught';
-                    else if (t >= 8) st = 'escaped';
-                    return { ...d, hunterPos: h, teamPos: t, status: st };
+                    const nextH = Math.min(d.teamPos, d.hunterPos + 1);
+                    const caught = nextH >= d.teamPos;
+                    return { ...d, hunterPos: nextH, status: caught ? 'caught' : 'playing' };
                 });
-                await updateRound2State({ duels: updatedDuels });
-            };
+                await updateRound2State({
+                    duels: updatedDuels,
+                    lastSoundEvent: { id: crypto.randomUUID(), type: 'move' }
+                });
+            });
 
-            bindClick('stepHunterPlusBtn', () => adjustStep('hunter', 1));
-            bindClick('stepHunterMinusBtn', () => adjustStep('hunter', -1));
-            bindClick('stepTeamPlusBtn', () => adjustStep('team', 1));
-            bindClick('stepTeamMinusBtn', () => adjustStep('team', -1));
+            bindClick('stepHunterMinusBtn', async () => {
+                const idx = gameState.activeDuelIndex;
+                const updatedDuels = gameState.duels.map((d, i) =>
+                    i === idx ? { ...d, hunterPos: Math.max(1, d.hunterPos - 1), status: 'playing' } : d
+                );
+                await updateRound2State({ duels: updatedDuels });
+            });
+
+            bindClick('stepTeamPlusBtn', async () => {
+                const idx = gameState.activeDuelIndex;
+                const updatedDuels = gameState.duels.map((d, i) => {
+                    if (i !== idx) return d;
+                    const nextT = Math.min(8, d.teamPos + 1);
+                    const escaped = nextT >= 8;
+                    return { ...d, teamPos: nextT, status: escaped ? 'escaped' : 'playing' };
+                });
+                await updateRound2State({
+                    duels: updatedDuels,
+                    lastSoundEvent: { id: crypto.randomUUID(), type: 'move' }
+                });
+            });
+
+            bindClick('stepTeamMinusBtn', async () => {
+                const idx = gameState.activeDuelIndex;
+                const updatedDuels = gameState.duels.map((d, i) =>
+                    i === idx ? { ...d, teamPos: Math.max(d.hunterPos + 1, d.teamPos - 1), status: 'playing' } : d
+                );
+                await updateRound2State({ duels: updatedDuels });
+            });
 
             bindClick('resetCurrentDuelBtn', async () => {
                 const idx = gameState.activeDuelIndex;
@@ -1469,7 +1536,7 @@
                     hunterAnswer: null,
                     correctAnswer: null
                 });
-                showToast('Duel vrácen na startovní pozici');
+                showToast('Duel resetován na startovní schod');
             });
 
             initFirebase();
