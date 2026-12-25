@@ -77,13 +77,14 @@
                         placeholder="LOV1"
                         class="flex-1 bg-slate-950/90 border border-slate-700 focus:border-cyan-400 rounded-xl px-4 py-3 text-center font-mono-timer text-2xl font-extrabold tracking-[0.25em] text-cyan-300 uppercase outline-none transition"
                     >
-                    <a 
-                        href="index.html" 
-                        class="px-3.5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold flex items-center justify-center transition"
+                    <button 
+                        type="button"
+                        data-go-round1
+                        class="px-3.5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold flex items-center justify-center transition cursor-pointer"
                         title="Zpět na 1. kolo (index.html)"
                     >
                         ← 1. kolo
-                    </a>
+                    </button>
                 </div>
             </div>
 
@@ -142,12 +143,13 @@
             </div>
 
             <div class="flex items-center gap-2">
-                <a 
-                    href="index.html" 
-                    class="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition"
+                <button 
+                    type="button"
+                    data-go-round1
+                    class="px-3 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold transition cursor-pointer"
                 >
                     ← 1. kolo
-                </a>
+                </button>
                 <button 
                     id="tvAudioToggleBtn" 
                     type="button"
@@ -291,12 +293,13 @@
                 </div>
             </div>
             <div class="flex items-center gap-2">
-                <a 
-                    href="index.html" 
-                    class="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300"
+                <button 
+                    type="button"
+                    data-go-round1
+                    class="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-300 cursor-pointer"
                 >
                     ← 1. kolo
-                </a>
+                </button>
                 <button 
                     id="hostSetupToggleBtn" 
                     type="button"
@@ -1294,6 +1297,37 @@
 
             bindClick('selectTvBtn', () => joinRoom('tv'));
             bindClick('selectHostBtn', () => joinRoom('host'));
+
+            // Spolehlivé přepnutí zpět na 1. kolo (index.html nebo na_lovu_kolo1.html)
+            document.querySelectorAll('[data-go-round1]').forEach(btn => {
+                btn.addEventListener('click', async (e) => {
+                    e.preventDefault();
+                    const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}` : '';
+                    const candidates = [`index.html${codeParam}`, `na_lovu_kolo1.html${codeParam}`];
+
+                    // Pokud běžíme v klasickém prohlížeči na serveru/disku, ověříme dostupný soubor
+                    if (window.location.protocol !== 'blob:') {
+                        for (const target of candidates) {
+                            try {
+                                const res = await fetch(target.split('?')[0], { method: 'HEAD' });
+                                if (res.ok) {
+                                    window.location.href = target;
+                                    return;
+                                }
+                            } catch (_) {}
+                        }
+                        window.location.href = candidates[0];
+                        return;
+                    }
+
+                    // V náhledovém sandboxu prohlížeče otevřeme odkaz v novém okně nebo upozorníme
+                    const opened = window.open(candidates[0], '_blank');
+                    if (!opened) {
+                        showToast('V náhledu editoru přepněte záložku souboru na 1. kolo (na_lovu_kolo1.html).');
+                    }
+                });
+            });
+
             bindClick('tvAudioToggleBtn', () => soundEngine.toggle());
             bindClick('tvFullscreenBtn', () => {
                 if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
