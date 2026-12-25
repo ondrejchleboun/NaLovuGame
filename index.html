@@ -149,12 +149,13 @@
             </div>
 
             <div class="flex items-center gap-2">
-                <a 
-                    href="kolo2.html" 
-                    class="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-xs font-bold transition"
+                <button 
+                    type="button"
+                    data-go-round2
+                    class="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-xs font-bold transition cursor-pointer"
                 >
                     2. kolo →
-                </a>
+                </button>
                 <button 
                     id="tvAudioToggleBtn" 
                     type="button"
@@ -300,12 +301,13 @@
                 </div>
             </div>
             <div class="flex items-center gap-2">
-                <a 
-                    href="kolo2.html" 
-                    class="px-2.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-xs font-bold text-cyan-200"
+                <button 
+                    type="button"
+                    data-go-round2
+                    class="px-2.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-xs font-bold text-cyan-200 cursor-pointer"
                 >
                     2. kolo →
-                </a>
+                </button>
                 <button 
                     id="hostSettingsToggleBtn" 
                     type="button"
@@ -842,11 +844,11 @@
 
         function applyIncomingState(rawData, lastHandledSoundRef) {
             if (!rawData) return;
-            const prevPlayerTokens = getActivePlayer(gameState).player.tokens || 0;
-            gameState = mergeWithDefaults(rawData);
-            saveLocalFallback(roomCode, gameState);
-
-            const newPlayerTokens = getActivePlayer(gameState).player.tokens || 0;
+            if (currentRole === 'tv' && gameState.activeStage === 'round2') {
+                const codeParam = roomCode ? `?room=${encodeURIComponent(roomCode)}&role=tv` : '?role=tv';
+                window.location.href = `kolo2.html${codeParam}`;
+                return;
+            }
 
             if (currentRole === 'tv' && gameState.lastSoundEvent && gameState.lastSoundEvent.id !== lastHandledSoundRef.value) {
                 lastHandledSoundRef.value = gameState.lastSoundEvent.id;
@@ -1281,15 +1283,28 @@
         function initAppBindings() {
             const urlParams = new URLSearchParams(window.location.search);
             const urlRoom = (urlParams.get('room') || '').trim().toUpperCase();
+            const urlRole = (urlParams.get('role') || '').trim().toLowerCase();
             const roomInput = document.getElementById('roomCodeInput');
-            if (roomInput && !roomInput.value) {
-                roomInput.value = urlRoom || 'LOV1';
+            if (roomInput) {
+                roomInput.value = urlRoom || roomInput.value || 'LOV1';
             }
 
             const bindClick = (id, handler) => {
                 const el = document.getElementById(id);
                 if (el) el.addEventListener('click', handler);
             };
+
+            document.querySelectorAll('[data-go-round2]').forEach((btn) => {
+                btn.addEventListener('click', async (e) => {
+                    e.preventDefault();
+                    const currentCode = (document.getElementById('roomCodeInput')?.value || roomCode || 'LOV1').trim().toUpperCase();
+                    if (currentRole === 'host' && roomCode) {
+                        await updateRoomState({ activeStage: 'round2' });
+                    }
+                    const roleParam = currentRole ? `&role=${encodeURIComponent(currentRole)}` : '';
+                    window.location.href = `kolo2.html?room=${encodeURIComponent(currentCode)}${roleParam}`;
+                });
+            });
 
             bindClick('generateCodeBtn', () => {
                 if (roomInput) roomInput.value = generateRandomRoomCode();
@@ -1511,6 +1526,10 @@
             });
 
             initFirebase();
+
+            if (urlRoom && (urlRole === 'tv' || urlRole === 'host')) {
+                joinRoom(urlRole);
+            }
         }
 
         if (document.readyState === 'loading') {
